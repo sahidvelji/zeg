@@ -15,7 +15,8 @@ struct Listen: AsyncParsableCommand {
     discussion: """
       Prints finalized text on stdout as it is recognized, with no trailing newline \
       unless stdout is a terminal. SIGINT (Ctrl-C) stops recording and prints the \
-      rest of the text; SIGTERM exits immediately.
+      rest of the text; SIGTERM exits immediately. zeg also exits if the process \
+      that started it exits.
       """
   )
 
@@ -33,6 +34,9 @@ struct Listen: AsyncParsableCommand {
     // Handle SIGINT before any slow setup, so a stop that arrives early
     // waits in the stream until capture is running instead of being missed.
     let stopRequests = Self.stopRequests()
+    // Hold the watch for the whole run; a released dispatch source stops firing.
+    let parentWatch = Self.exitWhenParentExits()
+    defer { parentWatch.cancel() }
 
     guard SpeechTranscriber.isAvailable else {
       throw ListenError.speechTranscriberUnavailable
@@ -137,6 +141,27 @@ struct Listen: AsyncParsableCommand {
       source.resume()
       continuation.onTermination = { _ in source.cancel() }
     }
+  }
+
+  /// Exits as soon as the process that started zeg exits,
+  /// so a crashed launcher never leaves the microphone recording with nobody to read the text.
+  private static func exitWhenParentExits() -> any DispatchSourceProcess {
+    let parent = getppid()
+    let source = DispatchSource.makeProcessSource(
+      identifier: parent,
+      eventMask: .exit,
+      queue: .global()
+    )
+    source.setEventHandler {
+      printError("zeg: the process that started zeg exited; stopping")
+      Foundation.exit(EXIT_FAILURE)
+    }
+    source.resume()
+    // The parent may have exited before the watch began; zeg is then reparented.
+    if getppid() != parent {
+      Foundation.exit(EXIT_FAILURE)
+    }
+    return source
   }
 
   /// Returns `requested` if SpeechTranscriber supports it, otherwise warns and returns en-US.
