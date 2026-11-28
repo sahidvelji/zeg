@@ -28,9 +28,6 @@ jobs:
       # The linters come from mise.toml, so a local run matches CI exactly.
       - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
 
-      - run: swift --version
-        shell: bash
-
       - run: mise run lint
         shell: bash
         # jactionlint's online checks query the GitHub API, so run them here
