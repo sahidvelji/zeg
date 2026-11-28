@@ -43,6 +43,7 @@ depends = ["build"]
 run = '''
 set -o errexit -o nounset -o pipefail
 .build/release/zeg --version
+.build/release/zeg listen --help >/dev/null
 codesign --display --entitlements - .build/release/zeg 2>/dev/null |
   grep --quiet com.apple.security.device.audio-input ||
   { echo "zeg is not signed with zeg.entitlements"; exit 1; }

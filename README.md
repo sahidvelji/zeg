@@ -12,9 +12,13 @@ It may change without notice, and no support is promised.
 ## Status
 
 Early development; nothing is released yet.
-Planned commands:
 
-- `zeg listen`: microphone to text on stdout
+- `zeg listen`: transcribes the microphone until Ctrl-C (SIGINT),
+  printing the text on stdout with no trailing newline.
+  The first run downloads Apple's speech model for the locale.
+
+Planned:
+
 - `zeg finish`: apply replacement rules and save a history record
 - `zeg history`: browse past dictations
 - `zeg doctor`: check the microphone, speech model, permissions and config

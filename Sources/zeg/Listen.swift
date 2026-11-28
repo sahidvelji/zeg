@@ -1,0 +1,227 @@
+// The engine setup is adapted from yap (https://github.com/finnvoor/yap, CC0),
+// Sources/yap/Dictate.swift at 1c33b04.
+
+@preconcurrency import AVFoundation
+import ArgumentParser
+import Foundation
+import Speech
+
+/// The pipe the SIGINT handler writes to; a C signal handler can't capture context.
+nonisolated(unsafe) private var stopRequestWriteFD: Int32 = -1
+
+struct Listen: AsyncParsableCommand {
+  static let configuration = CommandConfiguration(
+    abstract: "Transcribe the microphone until interrupted, then print the text.",
+    discussion: """
+      Prints finalized text on stdout as it is recognized, with no trailing newline \
+      unless stdout is a terminal. SIGINT (Ctrl-C) stops recording and prints the \
+      rest of the text; SIGTERM exits immediately.
+      """
+  )
+
+  static let fallbackLocale = Locale(identifier: "en-US")
+
+  @Option(
+    name: .shortAndLong,
+    help: "The locale to transcribe, as a BCP 47 tag. Falls back to en-US if unsupported.",
+    transform: Locale.init(identifier:)
+  )
+  var locale = Locale(identifier: "en-CA")
+
+  @MainActor
+  func run() async throws {
+    // Handle SIGINT before any slow setup, so a stop that arrives early
+    // waits in the stream until capture is running instead of being missed.
+    let stopRequests = Self.stopRequests()
+
+    guard SpeechTranscriber.isAvailable else {
+      throw ListenError.speechTranscriberUnavailable
+    }
+    let locale = try await Self.supportedLocale(for: locale)
+
+    for reserved in await AssetInventory.reservedLocales {
+      await AssetInventory.release(reservedLocale: reserved)
+    }
+    try await AssetInventory.reserve(locale: locale)
+
+    let transcriber = SpeechTranscriber(
+      locale: locale,
+      transcriptionOptions: [],
+      reportingOptions: [],
+      attributeOptions: []
+    )
+    let modules: [any SpeechModule] = [transcriber]
+    try await Self.installAssets(for: modules)
+
+    guard
+      let targetFormat = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: modules)
+    else {
+      throw ListenError.noCompatibleAudioFormat
+    }
+
+    let analyzer = SpeechAnalyzer(modules: modules)
+    let (inputSequence, inputContinuation) = AsyncStream.makeStream(of: AnalyzerInput.self)
+    let capture = try MicrophoneCapture(
+      targetFormat: targetFormat,
+      inputContinuation: inputContinuation
+    )
+    try capture.start()
+    try await analyzer.start(inputSequence: inputSequence)
+
+    let terminal = Terminal.hideControlCharacterEcho()
+    if isatty(STDERR_FILENO) != 0 {
+      printError("Listening… Press Ctrl-C to stop.")
+    }
+
+    let output = Task { try await Self.printResults(of: transcriber) }
+
+    // On SIGINT, stop the microphone and let the analyzer finish what it has heard.
+    for await _ in stopRequests { break }
+    terminal.restore()
+    capture.stop()
+    try await analyzer.finalizeAndFinishThroughEndOfInput()
+
+    // The results end once the analyzer finishes, except when it was stopped
+    // before hearing anything; don't wait for them forever in that case.
+    let deadline = Task {
+      try await Task.sleep(for: .seconds(1))
+      output.cancel()
+    }
+    defer { deadline.cancel() }
+    try await output.value
+  }
+
+  /// Prints each finalized result as it arrives, until the results end or the task is cancelled.
+  private static func printResults(of transcriber: SpeechTranscriber) async throws {
+    var printedAny = false
+    defer {
+      if printedAny, isatty(STDOUT_FILENO) != 0 {
+        FileHandle.standardOutput.write(Data("\n".utf8))
+      }
+    }
+    do {
+      for try await result in transcriber.results {
+        var text = String(result.text.characters)
+        if !printedAny {
+          text = String(text.drop(while: \.isWhitespace))
+        }
+        guard !text.isEmpty else { continue }
+        FileHandle.standardOutput.write(Data(text.utf8))
+        printedAny = true
+      }
+    } catch is CancellationError {
+      return
+    }
+  }
+
+  /// Returns a stream that yields once per SIGINT, replacing the default handler.
+  ///
+  /// The handler is installed before this returns and writes to a pipe,
+  /// so a signal that arrives before anyone reads the stream is kept, not lost.
+  private static func stopRequests() -> AsyncStream<Void> {
+    var fds: [Int32] = [-1, -1]
+    pipe(&fds)
+    let readFD = fds[0]
+    stopRequestWriteFD = fds[1]
+    signal(SIGINT) { _ in
+      var byte: UInt8 = 1
+      _ = write(stopRequestWriteFD, &byte, 1)
+    }
+    return AsyncStream { continuation in
+      let source = DispatchSource.makeReadSource(fileDescriptor: readFD, queue: .global())
+      source.setEventHandler {
+        var byte: UInt8 = 0
+        _ = read(readFD, &byte, 1)
+        continuation.yield()
+      }
+      source.resume()
+      continuation.onTermination = { _ in source.cancel() }
+    }
+  }
+
+  /// Returns `requested` if SpeechTranscriber supports it, otherwise warns and returns en-US.
+  private static func supportedLocale(for requested: Locale) async throws -> Locale {
+    let supported = await SpeechTranscriber.supportedLocales
+    func isSupported(_ locale: Locale) -> Bool {
+      supported.contains { $0.identifier(.bcp47) == locale.identifier(.bcp47) }
+    }
+    if isSupported(requested) {
+      return requested
+    }
+    let requestedTag = requested.identifier(.bcp47)
+    let fallbackTag = fallbackLocale.identifier(.bcp47)
+    guard isSupported(fallbackLocale) else {
+      throw ListenError.unsupportedLocale(requestedTag)
+    }
+    printError("warning: locale \(requestedTag) is not supported; using \(fallbackTag)")
+    return fallbackLocale
+  }
+
+  /// Downloads the speech model if it isn't installed, showing progress on a terminal.
+  private static func installAssets(for modules: [any SpeechModule]) async throws {
+    guard let request = try await AssetInventory.assetInstallationRequest(supporting: modules)
+    else { return }
+    let showProgress = isatty(STDERR_FILENO) != 0
+    let progress = request.progress
+    let reporter = Task.detached {
+      while showProgress, !Task.isCancelled, !progress.isFinished {
+        let percent = Int(progress.fractionCompleted * 100)
+        FileHandle.standardError.write(Data("\rDownloading speech model… \(percent)%".utf8))
+        try? await Task.sleep(for: .milliseconds(200))
+      }
+    }
+    defer { reporter.cancel() }
+    try await request.downloadAndInstall()
+    if showProgress {
+      printError("\rDownloading speech model… done")
+    }
+  }
+}
+
+enum ListenError: Error, LocalizedError {
+  case speechTranscriberUnavailable
+  case unsupportedLocale(String)
+  case noCompatibleAudioFormat
+  case microphoneUnavailable
+
+  var errorDescription: String? {
+    switch self {
+    case .speechTranscriberUnavailable:
+      "SpeechTranscriber is not available on this Mac."
+    case .unsupportedLocale(let tag):
+      "Neither \(tag) nor en-US is supported for transcription."
+    case .noCompatibleAudioFormat:
+      "No audio format is compatible with speech recognition."
+    case .microphoneUnavailable:
+      """
+      The microphone could not be started. Grant microphone access to the app that runs \
+      zeg (your terminal or Hammerspoon) in System Settings > Privacy & Security > \
+      Microphone, then restart that app.
+      """
+    }
+  }
+}
+
+/// Stops the terminal from echoing `^C` when Ctrl-C is pressed.
+struct Terminal: Sendable {
+  private let original: termios?
+
+  static func hideControlCharacterEcho() -> Terminal {
+    guard isatty(STDIN_FILENO) != 0 else { return Terminal(original: nil) }
+    var original = termios()
+    tcgetattr(STDIN_FILENO, &original)
+    var quiet = original
+    quiet.c_lflag &= ~tcflag_t(ECHOCTL)
+    tcsetattr(STDIN_FILENO, TCSANOW, &quiet)
+    return Terminal(original: original)
+  }
+
+  func restore() {
+    guard var original else { return }
+    tcsetattr(STDIN_FILENO, TCSANOW, &original)
+  }
+}
+
+func printError(_ message: String) {
+  FileHandle.standardError.write(Data((message + "\n").utf8))
+}
