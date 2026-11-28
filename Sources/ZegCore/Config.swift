@@ -49,7 +49,11 @@ package struct Config: Equatable, Sendable {
   /// A missing default file gives the defaults; a missing explicit file is an error.
   package static func load(path: String?, environment: [String: String]) throws -> Config {
     let paths = Paths(environment: environment)
-    let file = path.map { paths.resolve($0, relativeTo: FileManager.default.currentDirectoryPath) }
+    let file = try path.map { path in
+      guard let file = paths.resolve(path, relativeTo: FileManager.default.currentDirectoryPath)
+      else { throw ConfigError(path: path, reason: Paths.unsupportedHomeReason) }
+      return file
+    }
     let configPath = file ?? paths.configDirectory + "/config.toml"
 
     guard FileManager.default.fileExists(atPath: configPath) else {
@@ -75,11 +79,13 @@ package struct Config: Equatable, Sendable {
   ) throws -> Config {
     let paths = Paths(environment: environment)
     let directory = (path as NSString).deletingLastPathComponent
-    var config = Config(
-      locale: "en-CA",
-      replacements: [paths.configDirectory + "/replacements.tsv"],
-      history: paths.dataDirectory + "/history.jsonl"
-    )
+    var config = defaults(environment: environment)
+    func resolve(_ value: String, key: String) throws -> String {
+      guard let resolved = paths.resolve(value, relativeTo: directory) else {
+        throw ConfigError(path: path, reason: "\(key): \(Paths.unsupportedHomeReason)")
+      }
+      return resolved
+    }
 
     do {
       let table = try TOMLTable(source: text)
@@ -93,11 +99,15 @@ package struct Config: Equatable, Sendable {
       if table.contains(key: "replacements") {
         let array = try table.array(forKey: "replacements")
         config.replacements = try (0..<array.count).map {
-          paths.resolve(try array.string(atIndex: $0), relativeTo: directory)
+          try resolve(try array.string(atIndex: $0), key: "replacements")
         }
       }
       if table.contains(key: "history") {
-        config.history = paths.resolve(try table.string(forKey: "history"), relativeTo: directory)
+        let history = try table.string(forKey: "history")
+        guard !history.hasSuffix("/") else {
+          throw ConfigError(path: path, reason: "history must be a file, not a directory")
+        }
+        config.history = try resolve(history, key: "history")
       }
     } catch let error as ConfigError {
       throw error
@@ -105,6 +115,16 @@ package struct Config: Equatable, Sendable {
       throw ConfigError(path: path, reason: "\(error)")
     }
     return config
+  }
+
+  /// The settings used when the config file doesn't set them.
+  package static func defaults(environment: [String: String]) -> Config {
+    let paths = Paths(environment: environment)
+    return Config(
+      locale: "en-CA",
+      replacements: [paths.configDirectory + "/replacements.tsv"],
+      history: paths.dataDirectory + "/history.jsonl"
+    )
   }
 
   /// Reads the replacement rule files that exist, in order.
@@ -118,6 +138,8 @@ package struct Config: Equatable, Sendable {
 
 /// zeg's directories, following the XDG base directory specification.
 private struct Paths {
+  static let unsupportedHomeReason = "~user paths are not supported; use ~/ or an absolute path"
+
   let home: String
   let configDirectory: String
   let dataDirectory: String
@@ -129,14 +151,19 @@ private struct Paths {
       guard let value = environment[variable], value.hasPrefix("/") else {
         return home + "/" + fallback
       }
-      return value
+      return (value as NSString).standardizingPath
     }
     self.home = home
     configDirectory = base("XDG_CONFIG_HOME", default: ".config") + "/zeg"
     dataDirectory = base("XDG_DATA_HOME", default: ".local/share") + "/zeg"
   }
 
-  func resolve(_ path: String, relativeTo directory: String) -> String {
+  /// Returns the absolute, standardized form of `path`, or nil for `~user` paths,
+  /// which zeg doesn't support.
+  func resolve(_ path: String, relativeTo directory: String) -> String? {
+    if path.hasPrefix("~"), path != "~", !path.hasPrefix("~/") {
+      return nil
+    }
     let absolute =
       if path == "~" {
         home

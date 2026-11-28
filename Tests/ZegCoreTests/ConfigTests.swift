@@ -84,6 +84,31 @@ private func write(_ contents: String, to path: String) throws {
     }
   }
 
+  @Test func rejectsOtherUsersHomeDirectories() {
+    #expect(
+      throws: ConfigError(
+        path: "/c/config.toml",
+        reason: "history: ~user paths are not supported; use ~/ or an absolute path"
+      )
+    ) {
+      try Config.parse(
+        "history = \"~bob/h.jsonl\"", path: "/c/config.toml", environment: ["HOME": "/h"])
+    }
+  }
+
+  @Test func rejectsAHistoryDirectory() {
+    #expect(
+      throws: ConfigError(path: "/c/config.toml", reason: "history must be a file, not a directory")
+    ) {
+      try Config.parse("history = \"logs/\"", path: "/c/config.toml", environment: ["HOME": "/h"])
+    }
+  }
+
+  @Test func standardizesXDGDirectories() {
+    let config = Config.defaults(environment: ["HOME": "/h", "XDG_DATA_HOME": "/data/"])
+    #expect(config.history == "/data/zeg/history.jsonl")
+  }
+
   @Test func rejectsAMissingExplicitFile() throws {
     let home = try temporaryHome()
     #expect(throws: ConfigError(path: home + "/nope.toml", reason: "no such file")) {
