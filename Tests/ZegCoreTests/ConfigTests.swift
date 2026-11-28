@@ -76,12 +76,54 @@ private func write(_ contents: String, to path: String) throws {
   }
 
   @Test(arguments: [
-    "locale = 5", "replacements = \"one.tsv\"", "history = [", "replacements = [1]",
+    ("locale = 5", "locale must be a string"),
+    ("locale = {a = 1}", "locale must be a string"),
+    ("history.x = \"a\"", "history must be a string"),
+    ("replacements = \"one.tsv\"", "replacements must be an array of strings"),
+    ("replacements = [1]", "replacements must be an array of strings"),
+    ("[replacements]\na = 1", "replacements must be an array of strings"),
   ])
-  func rejectsInvalidValues(text: String) {
-    #expect(throws: ConfigError.self) {
+  func explainsValuesOfTheWrongType(text: String, reason: String) {
+    #expect(throws: ConfigError(path: "/c/config.toml", reason: reason)) {
       try Config.parse(text, path: "/c/config.toml", environment: ["HOME": "/h"])
     }
+  }
+
+  @Test func rejectsInvalidTOML() {
+    #expect(throws: ConfigError.self) {
+      try Config.parse("history = [", path: "/c/config.toml", environment: ["HOME": "/h"])
+    }
+  }
+
+  @Test func leniencyKeepsGoodSettingsAndReportsBadOnes() throws {
+    let home = try temporaryHome()
+    try write(
+      """
+      locale = "en-GB"
+      history = 5
+      replacement = []
+      """,
+      to: home + "/.config/zeg/config.toml"
+    )
+    let (config, problems) = Config.loadLeniently(path: nil, environment: ["HOME": home])
+    #expect(config.locale == "en-GB")
+    #expect(config.history == home + "/.local/share/zeg/history.jsonl")
+    #expect(
+      problems.map(\.reason) == [
+        "unknown key \"replacement\"; expected locale, replacements, history",
+        "history must be a string",
+      ]
+    )
+  }
+
+  @Test func leniencyFallsBackToDefaultsForAMissingExplicitFile() throws {
+    let home = try temporaryHome()
+    let (config, problems) = Config.loadLeniently(
+      path: home + "/nope.toml",
+      environment: ["HOME": home]
+    )
+    #expect(config == Config.defaults(environment: ["HOME": home]))
+    #expect(problems.map(\.reason) == ["no such file"])
   }
 
   @Test func rejectsOtherUsersHomeDirectories() {

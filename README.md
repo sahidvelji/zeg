@@ -25,10 +25,10 @@ Planned:
 
 ## Configuration
 
-zeg reads `$XDG_CONFIG_HOME/zeg/config.toml`
-(`~/.config/zeg/config.toml` by default),
+zeg reads `~/.config/zeg/config.toml`
+(`$XDG_CONFIG_HOME/zeg/config.toml` if that variable is set),
 or the file given with `--config`.
-Every setting is optional:
+Every setting is optional; these are the defaults:
 
 ```toml
 locale = "en-CA"  # BCP 47 tag; falls back to en-US if unsupported
@@ -36,10 +36,14 @@ replacements = ["replacements.tsv"]  # rule files, applied in order
 history = "~/.local/share/zeg/history.jsonl"
 ```
 
-Relative paths are relative to the config file's directory.
+Relative paths are relative to the config file's directory,
+so by default the rule file is `~/.config/zeg/replacements.tsv`,
+next to `config.toml`.
 Rule files that don't exist are skipped,
 so one config works on machines with different rule files.
-Unknown keys are an error, to catch typos.
+A mistake in the config, such as an unknown key or a value of the wrong type,
+prints a warning and uses that setting's default,
+so it never stops a dictation.
 
 ## Building
 

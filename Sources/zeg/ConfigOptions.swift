@@ -13,7 +13,16 @@ struct ConfigOptions: ParsableArguments {
   )
   var config: String?
 
-  func load() throws -> Config {
-    try Config.load(path: config, environment: ProcessInfo.processInfo.environment)
+  /// Loads the config, warning about each problem on stderr and using the default
+  /// for that setting, so a mistake in the config never stops a dictation.
+  func load() -> Config {
+    let (loaded, problems) = Config.loadLeniently(
+      path: config,
+      environment: ProcessInfo.processInfo.environment
+    )
+    for problem in problems {
+      printError("warning: \(problem); using the default instead")
+    }
+    return loaded
   }
 }
