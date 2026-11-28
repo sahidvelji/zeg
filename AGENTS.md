@@ -25,6 +25,8 @@ extend it when a command gains something worth guarding.
   such as replacement rules, config and history.
   Unit-tested with swift-testing in `Tests/ZegCoreTests`.
 - `Sources/zeg`: the command-line interface and the speech engine.
+  CI has no microphone, so check `zeg listen` changes by hand:
+  run it, speak a made-up sentence, and stop it with Ctrl-C.
 
 ## Test data and privacy
 
