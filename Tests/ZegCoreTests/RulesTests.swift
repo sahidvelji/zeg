@@ -1,0 +1,161 @@
+import Testing
+import ZegCore
+
+/// Builds a rule set from one file's contents.
+private func rules(_ contents: String) throws -> RuleSet {
+  try RuleSet(files: [(source: "rules.tsv", contents: contents)])
+}
+
+@Suite struct PhraseRuleTests {
+  @Test(arguments: [
+    ("I use dynamo db daily.", "I use DynamoDB daily."),
+    ("Dynamo DB is up.", "DynamoDB is up."),
+    ("DYNAMO db", "DynamoDB"),
+    ("dynamodb stays", "dynamodb stays"),
+    ("The dynamo dbs are", "The dynamo dbs are"),
+  ])
+  func matchesWholeWordsIgnoringCase(input: String, expected: String) throws {
+    let set = try rules("dynamo db\tDynamoDB")
+    #expect(set.apply(to: input).text == expected)
+  }
+
+  @Test func dropsPunctuationInsideAMatchAndKeepsItAround() throws {
+    let set = try rules("go land sea island\tgolangci-lint")
+    let result = set.apply(to: "Run Go, land sea Island. Then commit.")
+    #expect(result.text == "Run golangci-lint. Then commit.")
+    #expect(
+      result.replacements == [Replacement(heard: "Go, land sea Island", meant: "golangci-lint")])
+  }
+
+  @Test func prefersTheLongestPhraseAtAWord() throws {
+    let set = try rules(
+      """
+      far gate\tFargate
+      far gate task\tFargate task definition
+      """
+    )
+    #expect(set.apply(to: "a far gate task here").text == "a Fargate task definition here")
+    #expect(set.apply(to: "a far gate there").text == "a Fargate there")
+  }
+
+  @Test func replacesInOnePassWithoutCascading() throws {
+    let set = try rules(
+      """
+      cat\tdog
+      dog\tbird
+      """
+    )
+    #expect(set.apply(to: "cat and dog").text == "dog and bird")
+  }
+
+  @Test func treatsCurlyAndStraightApostrophesAlike() throws {
+    let set = try rules("it's fine\tit is fine")
+    #expect(set.apply(to: "Well it\u{2019}s fine.").text == "Well it is fine.")
+  }
+
+  @Test func recordsEveryReplacementInOrder() throws {
+    let set = try rules(
+      """
+      sqs\tSQS
+      s three\tS3
+      """
+    )
+    let result = set.apply(to: "From sqs to S three and sqs.")
+    #expect(result.text == "From SQS to S3 and SQS.")
+    #expect(
+      result.replacements == [
+        Replacement(heard: "sqs", meant: "SQS"),
+        Replacement(heard: "S three", meant: "S3"),
+        Replacement(heard: "sqs", meant: "SQS"),
+      ]
+    )
+  }
+
+  @Test func leavesTextWithoutMatchesUnchanged() throws {
+    let set = try rules("far gate\tFargate")
+    let result = set.apply(to: "Nothing to see here.")
+    #expect(result.text == "Nothing to see here.")
+    #expect(result.replacements.isEmpty)
+  }
+}
+
+@Suite struct RegexRuleTests {
+  @Test func matchesIgnoringCase() throws {
+    let set = try rules("go ?land? (c|sea|see) ?(i|eye|island)? lint\tgolangci-lint\tregex")
+    #expect(set.apply(to: "Run Go land see eye lint now").text == "Run golangci-lint now")
+  }
+
+  @Test func expandsCaptureGroups() throws {
+    let set = try rules("version (\\d+) point (\\d+)\tv$1.$2\tregex")
+    let result = set.apply(to: "Ship version 2 point 5 today.")
+    #expect(result.text == "Ship v2.5 today.")
+    #expect(result.replacements == [Replacement(heard: "version 2 point 5", meant: "v2.5")])
+  }
+
+  @Test func runsAfterPhraseRules() throws {
+    let set = try rules(
+      """
+      two percent\t2%
+      (\\d+)%\t$1 percent sign\tregex
+      """
+    )
+    #expect(set.apply(to: "up two percent").text == "up 2 percent sign")
+  }
+
+  @Test func runsInFileOrder() throws {
+    let set = try rules(
+      """
+      a\tb\tregex
+      b\tc\tregex
+      """
+    )
+    #expect(set.apply(to: "a").text == "c")
+  }
+}
+
+@Suite struct RuleFileTests {
+  @Test func skipsBlankLinesAndComments() throws {
+    let set = try rules(
+      """
+      # AWS services
+
+      sqs\tSQS
+        # indented comment
+      """
+    )
+    #expect(set.apply(to: "sqs").text == "SQS")
+  }
+
+  @Test func laterFilesOverrideEarlierOnes() throws {
+    let set = try RuleSet(files: [
+      (source: "general.tsv", contents: "far gate\tfar gate"),
+      (source: "extra.tsv", contents: "Far Gate\tFargate"),
+    ])
+    #expect(set.apply(to: "far gate").text == "Fargate")
+  }
+
+  @Test func laterLinesOverrideEarlierOnesInAFile() throws {
+    let set = try rules(
+      """
+      far gate\tfar gate
+      far gate\tFargate
+      """
+    )
+    #expect(set.apply(to: "far gate").text == "Fargate")
+  }
+
+  @Test(arguments: [
+    ("only one column", 1, "expected heard<TAB>meant or heard<TAB>meant<TAB>regex"),
+    ("a\tb\tc\td", 1, "expected heard<TAB>meant or heard<TAB>meant<TAB>regex"),
+    ("\tmeant", 1, "heard is empty"),
+    ("heard\t", 1, "meant is empty"),
+    ("...\tdots", 1, "heard has no words"),
+    ("a\tb\tglob", 1, "unknown rule type \"glob\"; the third column can only be \"regex\""),
+    ("# ok\n(unclosed\tx\tregex", 2, "invalid regex: (unclosed"),
+  ])
+  func reportsTheFileAndLineOfBadRules(contents: String, line: Int, reason: String) {
+    #expect(throws: RuleError(source: "rules.tsv", line: line, reason: reason)) {
+      try rules(contents)
+    }
+  }
+}
