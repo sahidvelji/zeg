@@ -1,0 +1,127 @@
+import Foundation
+
+/// One dictation in the history file: a single line of JSON.
+///
+/// Records are append-only and never rewritten, so the format must stay compatible:
+/// add fields, but never rename or remove them.
+package struct HistoryRecord: Codable, Equatable, Sendable {
+  /// A UUIDv7, so ids sort by time; corrections refer to records by it.
+  package var id: String
+  /// When the record was made, in ISO 8601 with the local UTC offset.
+  package var ts: String
+  /// The engine whose text was used.
+  package var primary: String
+  /// The raw text from each engine, keyed by engine name.
+  package var outputs: [String: String]
+  /// The text after replacement rules: what was pasted.
+  package var final: String
+  /// The bundle id of the app the text was for, if known.
+  package var app: String?
+  /// How long the recording lasted, if known.
+  package var durationSeconds: Double?
+  /// The replacements made, as `[heard, meant]` pairs.
+  package var replacements: [[String]]
+
+  enum CodingKeys: String, CodingKey {
+    case id, ts, primary, outputs, final, app, replacements
+    case durationSeconds = "duration_s"
+  }
+
+  /// The engine `zeg listen` uses.
+  package static let speechTranscriber = "speechtranscriber"
+
+  /// Applies `rules` to the primary engine's raw text and builds the record.
+  package init(
+    raw: String,
+    rules: RuleSet,
+    app: String? = nil,
+    durationSeconds: Double? = nil,
+    date: Date = Date(),
+    timeZone: TimeZone = .current,
+    id: String = makeUUIDv7()
+  ) {
+    let result = rules.apply(to: raw)
+    let formatter = ISO8601DateFormatter()
+    formatter.timeZone = timeZone
+    self.id = id
+    ts = formatter.string(from: date)
+    primary = Self.speechTranscriber
+    outputs = [Self.speechTranscriber: raw]
+    final = result.text
+    self.app = app
+    self.durationSeconds = durationSeconds
+    replacements = result.replacements.map { [$0.heard, $0.meant] }
+  }
+
+  /// The record as one line of JSON, without the trailing newline.
+  package func jsonLine() throws -> String {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+    return String(decoding: try encoder.encode(self), as: UTF8.self)
+  }
+}
+
+/// The append-only history file.
+package struct History: Sendable {
+  package let path: String
+
+  package init(path: String) {
+    self.path = path
+  }
+
+  /// Appends `record` as one line and flushes it to disk before returning.
+  ///
+  /// The directory is created private (0700) and the file private (0600),
+  /// since dictations can contain anything.
+  package func append(_ record: HistoryRecord) throws {
+    let directory = (path as NSString).deletingLastPathComponent
+    try FileManager.default.createDirectory(
+      atPath: directory,
+      withIntermediateDirectories: true,
+      attributes: [.posixPermissions: 0o700]
+    )
+
+    let fd = open(path, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0o600)
+    guard fd >= 0 else { throw HistoryError.cannotOpen(path, errno) }
+    defer { close(fd) }
+
+    // One write call per record, so concurrent appends can't interleave within a line.
+    let line = Array((try record.jsonLine() + "\n").utf8)
+    let written = line.withUnsafeBytes { write(fd, $0.baseAddress, $0.count) }
+    guard written == line.count else { throw HistoryError.cannotWrite(path, errno) }
+    guard fsync(fd) == 0 else { throw HistoryError.cannotWrite(path, errno) }
+  }
+}
+
+package enum HistoryError: Error, Equatable, CustomStringConvertible {
+  case cannotOpen(String, Int32)
+  case cannotWrite(String, Int32)
+
+  package var description: String {
+    switch self {
+    case .cannotOpen(let path, let code):
+      "cannot open \(path): \(String(cString: strerror(code)))"
+    case .cannotWrite(let path, let code):
+      "cannot write \(path): \(String(cString: strerror(code)))"
+    }
+  }
+}
+
+/// Returns a new UUIDv7 (RFC 9562): a millisecond timestamp followed by random bits,
+/// so ids sort in creation order.
+package func makeUUIDv7(date: Date = Date()) -> String {
+  let milliseconds = UInt64(date.timeIntervalSince1970 * 1000)
+  var bytes = (0..<16).map { _ in UInt8.random(in: .min ... .max) }
+  for index in 0..<6 {
+    bytes[index] = UInt8(truncatingIfNeeded: milliseconds >> (8 * (5 - index)))
+  }
+  bytes[6] = 0x70 | (bytes[6] & 0x0F)  // version 7
+  bytes[8] = 0x80 | (bytes[8] & 0x3F)  // RFC 9562 variant
+  let uuid = UUID(
+    uuid: (
+      bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+      bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]
+    )
+  )
+  return uuid.uuidString.lowercased()
+}

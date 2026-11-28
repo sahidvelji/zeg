@@ -16,10 +16,12 @@ Early development; nothing is released yet.
 - `zeg listen`: transcribes the microphone until Ctrl-C (SIGINT),
   printing the text on stdout with no trailing newline.
   The first run downloads Apple's speech model for the locale.
+- `zeg finish`: applies replacement rules to text on stdin,
+  appends a record to the history file, then prints the result.
+  `zeg listen | zeg finish` is the whole pipeline.
 
 Planned:
 
-- `zeg finish`: apply replacement rules and save a history record
 - `zeg history`: browse past dictations
 - `zeg doctor`: check the microphone, speech model, permissions and config
 
@@ -44,6 +46,31 @@ so one config works on machines with different rule files.
 A mistake in the config, such as an unknown key or a value of the wrong type,
 prints a warning and uses that setting's default,
 so it never stops a dictation.
+
+## Replacement rules
+
+Each line of a rule file is `heard<TAB>meant`;
+blank lines and lines starting with `#` are skipped.
+
+```tsv
+dynamo db	DynamoDB
+version (\d+) point (\d+)	v$1.$2	regex
+```
+
+Phrase rules match whole words, ignoring case and punctuation,
+and the longest phrase wins.
+A third column of `regex` makes the first column
+a case-insensitive regular expression, applied after the phrase rules;
+`$1` inserts a capture group, and `\$` a literal `$`.
+When two rules have the same first column, the later one wins.
+
+## History
+
+`zeg finish` appends one JSON object per line to the history file,
+before printing, so a dictation is saved even if pasting goes wrong.
+Records are never rewritten.
+The file holds text only, never audio,
+and is created readable by you alone.
 
 ## Building
 
