@@ -43,10 +43,15 @@ struct Listen: AsyncParsableCommand {
     }
     let locale = try await Self.supportedLocale(for: locale)
 
-    for reserved in await AssetInventory.reservedLocales {
-      await AssetInventory.release(reservedLocale: reserved)
+    // Only a few locales can be reserved at once; free the others for this one.
+    let tag = locale.identifier(.bcp47)
+    let reserved = await AssetInventory.reservedLocales
+    for other in reserved where other.identifier(.bcp47) != tag {
+      await AssetInventory.release(reservedLocale: other)
     }
-    try await AssetInventory.reserve(locale: locale)
+    if !reserved.contains(where: { $0.identifier(.bcp47) == tag }) {
+      try await AssetInventory.reserve(locale: locale)
+    }
 
     let transcriber = SpeechTranscriber(
       locale: locale,
@@ -69,6 +74,7 @@ struct Listen: AsyncParsableCommand {
       targetFormat: targetFormat,
       inputContinuation: inputContinuation
     )
+    let output = Task { try await Self.printResults(of: transcriber) }
     try capture.start()
     try await analyzer.start(inputSequence: inputSequence)
 
@@ -77,10 +83,10 @@ struct Listen: AsyncParsableCommand {
       printError("Listening… Press Ctrl-C to stop.")
     }
 
-    let output = Task { try await Self.printResults(of: transcriber) }
-
     // On SIGINT, stop the microphone and let the analyzer finish what it has heard.
     for await _ in stopRequests { break }
+    // A second Ctrl-C kills zeg, in case finishing ever hangs.
+    signal(SIGINT, SIG_DFL)
     terminal.restore()
     capture.stop()
     try await analyzer.finalizeAndFinishThroughEndOfInput()
@@ -113,7 +119,8 @@ struct Listen: AsyncParsableCommand {
         FileHandle.standardOutput.write(Data(text.utf8))
         printedAny = true
       }
-    } catch is CancellationError {
+    } catch  where Task.isCancelled {
+      // Stopped by the deadline; the text was already printed.
       return
     }
   }
@@ -154,12 +161,12 @@ struct Listen: AsyncParsableCommand {
     )
     source.setEventHandler {
       printError("zeg: the process that started zeg exited; stopping")
-      Foundation.exit(EXIT_FAILURE)
+      _exit(EXIT_FAILURE)
     }
     source.resume()
     // The parent may have exited before the watch began; zeg is then reparented.
     if getppid() != parent {
-      Foundation.exit(EXIT_FAILURE)
+      _exit(EXIT_FAILURE)
     }
     return source
   }
