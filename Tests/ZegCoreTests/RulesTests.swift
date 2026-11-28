@@ -11,6 +11,7 @@ private func rules(_ contents: String) throws -> RuleSet {
     ("I use dynamo db daily.", "I use DynamoDB daily."),
     ("Dynamo DB is up.", "DynamoDB is up."),
     ("DYNAMO db", "DynamoDB"),
+    ("Use dynamo-db now", "Use DynamoDB now"),
     ("dynamodb stays", "dynamodb stays"),
     ("The dynamo dbs are", "The dynamo dbs are"),
   ])
