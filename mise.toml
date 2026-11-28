@@ -1,5 +1,6 @@
-# Swift comes from Xcode or the Command Line Tools, not from mise:
-# the Speech framework needs the macOS SDK.
+# mise pins the Swift compiler, but Apple's frameworks (Speech, AVFoundation)
+# come from the macOS SDK in Xcode or the Command Line Tools.
+# Swift must be at least as new as the Swift that built the installed SDK.
 [tools]
 "aqua:owenlamont/ryl" = "0.30.0"
 betterleaks = "v1.10.1"
@@ -8,6 +9,7 @@ hk = { version = "2.14.0", workflow = "release.yml" }
 jactionlint = { version = "v2.6.0", workflow = "release.yaml" }
 pkl = "0.33.1"
 rumdl = "v0.3.6"
+swift = "6.4.3"
 tombi = "1.11.3"
 typos = "1.52.2"
 

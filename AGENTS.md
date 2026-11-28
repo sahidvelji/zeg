@@ -5,8 +5,8 @@ A Swift CLI holds all the logic;
 a thin Hammerspoon Spoon will handle the hotkey, recording pill and paste-back.
 See `README.md` for the user-facing side.
 
-Swift comes from Xcode or the Command Line Tools;
-the other tools are pinned in `mise.toml` and `mise.lock`.
+Swift and the other tools are pinned in `mise.toml` and `mise.lock`;
+the macOS SDK comes from Xcode or the Command Line Tools.
 Run everything through the mise tasks (`mise tasks` lists them)
 rather than calling `swift` or the linters directly.
 

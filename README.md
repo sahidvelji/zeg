@@ -22,8 +22,8 @@ Planned commands:
 ## Building
 
 Requires macOS 26 on Apple silicon,
-Xcode or the Command Line Tools,
-and [mise](https://mise.jdx.dev).
+Xcode or the Command Line Tools (for the macOS SDK),
+and [mise](https://mise.jdx.dev), which installs Swift.
 
 ```sh
 mise install
