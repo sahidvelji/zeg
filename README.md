@@ -23,6 +23,24 @@ Planned:
 - `zeg history`: browse past dictations
 - `zeg doctor`: check the microphone, speech model, permissions and config
 
+## Configuration
+
+zeg reads `$XDG_CONFIG_HOME/zeg/config.toml`
+(`~/.config/zeg/config.toml` by default),
+or the file given with `--config`.
+Every setting is optional:
+
+```toml
+locale = "en-CA"  # BCP 47 tag; falls back to en-US if unsupported
+replacements = ["replacements.tsv"]  # rule files, applied in order
+history = "~/.local/share/zeg/history.jsonl"
+```
+
+Relative paths are relative to the config file's directory.
+Rule files that don't exist are skipped,
+so one config works on machines with different rule files.
+Unknown keys are an error, to catch typos.
+
 ## Building
 
 Requires macOS 26 on Apple silicon,
