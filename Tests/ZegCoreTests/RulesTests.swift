@@ -54,6 +54,12 @@ private func rules(_ contents: String) throws -> RuleSet {
     #expect(set.apply(to: "Well it\u{2019}s fine.").text == "Well it is fine.")
   }
 
+  @Test(arguments: ["say 'git hub' now", "say \u{2018}git hub\u{2019} now"])
+  func matchesInsideQuotes(input: String) throws {
+    let set = try rules("git hub\tGitHub")
+    #expect(set.apply(to: input).text.contains("GitHub"))
+  }
+
   @Test func recordsEveryReplacementInOrder() throws {
     let set = try rules(
       """
@@ -93,6 +99,11 @@ private func rules(_ contents: String) throws -> RuleSet {
     #expect(result.replacements == [Replacement(heard: "version 2 point 5", meant: "v2.5")])
   }
 
+  @Test func keepsAnEscapedDollarSign() throws {
+    let set = try rules("five dollars\t\\$5\tregex")
+    #expect(set.apply(to: "pay five dollars").text == "pay $5")
+  }
+
   @Test func runsAfterPhraseRules() throws {
     let set = try rules(
       """
@@ -127,6 +138,12 @@ private func rules(_ contents: String) throws -> RuleSet {
     #expect(set.apply(to: "sqs").text == "SQS")
   }
 
+  @Test func acceptsWindowsLineEndingsAndAByteOrderMark() throws {
+    let set = try rules("\u{FEFF}# comment\r\ngit hub\tGitHub\r\nsqs\tSQS\r\n")
+    let result = set.apply(to: "git hub and sqs")
+    #expect(result.text == "GitHub and SQS")
+  }
+
   @Test func laterFilesOverrideEarlierOnes() throws {
     let set = try RuleSet(files: [
       (source: "general.tsv", contents: "far gate\tfar gate"),
@@ -153,6 +170,11 @@ private func rules(_ contents: String) throws -> RuleSet {
     ("...\tdots", 1, "heard has no words"),
     ("a\tb\tglob", 1, "unknown rule type \"glob\"; the third column can only be \"regex\""),
     ("# ok\n(unclosed\tx\tregex", 2, "invalid regex: (unclosed"),
+    ("a\tb\t", 1, "the third column is empty; remove the trailing tab or write \"regex\""),
+    (
+      "five dollars\t$5\tregex", 1,
+      "meant uses $5, but the regex has 0 capture groups; write \\$ for a literal $"
+    ),
   ])
   func reportsTheFileAndLineOfBadRules(contents: String, line: Int, reason: String) {
     #expect(throws: RuleError(source: "rules.tsv", line: line, reason: reason)) {

@@ -66,9 +66,11 @@ package struct RuleSet {
     var regexOrder: [String] = []
 
     for file in files {
-      for (index, line) in file.contents.split(separator: "\n", omittingEmptySubsequences: false)
-        .enumerated()
-      {
+      // Accept files saved with a byte-order mark or Windows line endings.
+      var contents = Substring(file.contents)
+      if contents.first == "\u{FEFF}" { contents = contents.dropFirst() }
+      let lines = contents.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+      for (index, line) in lines.enumerated() {
         let location = (source: file.source, line: index + 1)
         guard let rule = try Self.parseLine(String(line), at: location) else { continue }
         switch rule {
@@ -136,15 +138,48 @@ package struct RuleSet {
     }
 
     let kind = columns[2].trimmingCharacters(in: .whitespaces)
+    guard !kind.isEmpty else {
+      throw fail("the third column is empty; remove the trailing tab or write \"regex\"")
+    }
     guard kind == "regex" else {
       throw fail("unknown rule type \"\(kind)\"; the third column can only be \"regex\"")
     }
+    let regex: NSRegularExpression
     do {
-      let regex = try NSRegularExpression(pattern: heard, options: [.caseInsensitive])
-      return .regex(RegexRule(pattern: heard, regex: regex, meant: meant))
+      regex = try NSRegularExpression(pattern: heard, options: [.caseInsensitive])
     } catch {
       throw fail("invalid regex: \(heard)")
     }
+    if let group = highestGroupReference(in: meant), group > regex.numberOfCaptureGroups {
+      throw fail(
+        "meant uses $\(group), but the regex has \(regex.numberOfCaptureGroups) capture groups;"
+          + " write \\$ for a literal $"
+      )
+    }
+    return .regex(RegexRule(pattern: heard, regex: regex, meant: meant))
+  }
+
+  /// Returns the highest `$N` in a replacement template, ignoring escaped `\$`.
+  private static func highestGroupReference(in template: String) -> Int? {
+    var highest: Int?
+    var characters = template.makeIterator()
+    var pending = characters.next()
+    while let character = pending {
+      pending = characters.next()
+      if character == "\\" {
+        pending = characters.next()
+      } else if character == "$" {
+        var digits = ""
+        while let next = pending, next.isASCII, next.isNumber {
+          digits.append(next)
+          pending = characters.next()
+        }
+        if let group = Int(digits) {
+          highest = max(highest ?? group, group)
+        }
+      }
+    }
+    return highest
   }
 
   // MARK: Phrase rules
@@ -154,7 +189,8 @@ package struct RuleSet {
     let normalized: String
   }
 
-  /// Splits `text` into words: runs of letters, digits and apostrophes.
+  /// Splits `text` into words: runs of letters, digits and apostrophes,
+  /// without apostrophes at either end, so quoted phrases still match.
   private static func words(in text: String) -> [Word] {
     var words: [Word] = []
     var start: String.Index?
@@ -166,17 +202,26 @@ package struct RuleSet {
       if isWordCharacter {
         if start == nil { start = index }
       } else if let wordStart = start {
-        words.append(word(in: text, range: wordStart..<index))
+        words += word(in: text, range: wordStart..<index).map { [$0] } ?? []
         start = nil
       }
     }
     if let wordStart = start {
-      words.append(word(in: text, range: wordStart..<text.endIndex))
+      words += word(in: text, range: wordStart..<text.endIndex).map { [$0] } ?? []
     }
     return words
   }
 
-  private static func word(in text: String, range: Range<String.Index>) -> Word {
+  private static func word(in text: String, range: Range<String.Index>) -> Word? {
+    let isApostrophe: (Character) -> Bool = { $0 == "'" || $0 == "\u{2019}" }
+    var range = range
+    while !range.isEmpty, isApostrophe(text[range.lowerBound]) {
+      range = text.index(after: range.lowerBound)..<range.upperBound
+    }
+    while !range.isEmpty, isApostrophe(text[text.index(before: range.upperBound)]) {
+      range = range.lowerBound..<text.index(before: range.upperBound)
+    }
+    guard !range.isEmpty else { return nil }
     let normalized = text[range].lowercased().replacingOccurrences(of: "\u{2019}", with: "'")
     return Word(range: range, normalized: normalized)
   }
