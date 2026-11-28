@@ -34,31 +34,7 @@ struct Finish: AsyncParsableCommand {
       signal(SIGINT, SIG_IGN)
     }
     let input = String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self)
-    let raw = input.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !raw.isEmpty else { return }
-
-    let config: Config
-    do {
-      config = try options.load()
-    } catch {
-      printError("warning: \(error); using the default config")
-      config = Config.defaults(environment: ProcessInfo.processInfo.environment)
-    }
-
-    let rules: RuleSet
-    do {
-      rules = try config.loadRules()
-    } catch {
-      printError("warning: \(error); applying no replacement rules")
-      rules = try RuleSet(files: [])
-    }
-
-    var duration = duration
-    if let value = duration, !value.isFinite {
-      printError("warning: ignoring --duration \(value); it must be a finite number")
-      duration = nil
-    }
-    let record = HistoryRecord(raw: raw, rules: rules, app: app, durationSeconds: duration)
+    let config = options.load()
 
     var historyPath = config.history
     if let history {
@@ -71,13 +47,18 @@ struct Finish: AsyncParsableCommand {
         printError("warning: \(error); using \(historyPath)")
       }
     }
-    do {
-      try History(path: historyPath).append(record)
-    } catch {
-      printError("warning: \(error); the text was not saved to history")
-    }
 
-    var output = record.final
+    let result = ZegCore.finish(
+      input: input,
+      config: config,
+      historyPath: historyPath,
+      app: app,
+      durationSeconds: duration
+    )
+    for warning in result.warnings {
+      printError("warning: \(warning)")
+    }
+    guard var output = result.output else { return }
     if isatty(STDOUT_FILENO) != 0 {
       output += "\n"
     }
