@@ -11,6 +11,10 @@ rumdl = "v0.3.6"
 tombi = "1.11.3"
 typos = "1.52.2"
 
+# zeg only runs on Apple silicon Macs, locally and in CI.
+[settings]
+lockfile_platforms = ["macos-arm64"]
+
 [tasks.lint]
 description = "Run every linter in hk.pkl over the whole repo"
 run = "hk check --all"
