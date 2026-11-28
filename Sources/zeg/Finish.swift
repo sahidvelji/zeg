@@ -28,6 +28,11 @@ struct Finish: AsyncParsableCommand {
   var duration: Double?
 
   func run() async throws {
+    // In `zeg listen | zeg finish`, Ctrl-C signals both processes. Ignore it when reading
+    // from a pipe so finish still saves and prints what listen flushes; it ends at EOF.
+    if isatty(STDIN_FILENO) == 0 {
+      signal(SIGINT, SIG_IGN)
+    }
     let input = String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self)
     let raw = input.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !raw.isEmpty else { return }
@@ -48,8 +53,24 @@ struct Finish: AsyncParsableCommand {
       rules = try RuleSet(files: [])
     }
 
+    var duration = duration
+    if let value = duration, !value.isFinite {
+      printError("warning: ignoring --duration \(value); it must be a finite number")
+      duration = nil
+    }
     let record = HistoryRecord(raw: raw, rules: rules, app: app, durationSeconds: duration)
-    let historyPath = history.map { (($0 as NSString).expandingTildeInPath) } ?? config.history
+
+    var historyPath = config.history
+    if let history {
+      do {
+        historyPath = try Config.resolve(
+          argument: history,
+          environment: ProcessInfo.processInfo.environment
+        )
+      } catch {
+        printError("warning: \(error); using \(historyPath)")
+      }
+    }
     do {
       try History(path: historyPath).append(record)
     } catch {

@@ -25,6 +25,19 @@ import ZegCore
     )
   }
 
+  @Test func keepsEachRecordOnOneLine() throws {
+    let record = HistoryRecord(
+      raw: "line one\nline two\u{1} calf\u{E9}",
+      rules: try RuleSet(files: []),
+      id: "x"
+    )
+    let line = try record.jsonLine()
+    #expect(!line.contains("\n"))
+    #expect(line.contains("calf\u{E9}"))
+    let decoded = try JSONDecoder().decode(HistoryRecord.self, from: Data(line.utf8))
+    #expect(decoded.final == "line one\nline two\u{1} calf\u{E9}")
+  }
+
   @Test func omitsUnknownAppAndDuration() throws {
     let record = HistoryRecord(raw: "hello", rules: try RuleSet(files: []), id: "x")
     let line = try record.jsonLine()
@@ -35,7 +48,7 @@ import ZegCore
 }
 
 @Suite struct HistoryFileTests {
-  private func temporaryPath() -> String {
+  fileprivate func temporaryPath() -> String {
     FileManager.default.temporaryDirectory
       .appending(path: "zeg-tests-\(UUID().uuidString)/zeg/history.jsonl").path
   }
@@ -58,7 +71,24 @@ import ZegCore
     let directoryMode = try FileManager.default.attributesOfItem(atPath: directory)[
       .posixPermissions]
     #expect(fileMode as? Int == 0o600)
+    #expect(lines.count == 2)
     #expect(directoryMode as? Int == 0o700)
+  }
+}
+
+extension HistoryFileTests {
+  @Test func tightensALooseExistingFileMode() throws {
+    let path = temporaryPath()
+    let directory = (path as NSString).deletingLastPathComponent
+    try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
+    FileManager.default.createFile(
+      atPath: path,
+      contents: nil,
+      attributes: [.posixPermissions: 0o644]
+    )
+    try History(path: path).append(HistoryRecord(raw: "text", rules: try RuleSet(files: [])))
+    let mode = try FileManager.default.attributesOfItem(atPath: path)[.posixPermissions]
+    #expect(mode as? Int == 0o600)
   }
 }
 

@@ -11,7 +11,8 @@ package struct HistoryRecord: Codable, Equatable, Sendable {
   package var ts: String
   /// The engine whose text was used.
   package var primary: String
-  /// The raw text from each engine, keyed by engine name.
+  /// The raw text from each engine, keyed by engine name,
+  /// trimmed of surrounding whitespace: exactly what the rules saw.
   package var outputs: [String: String]
   /// The text after replacement rules: what was pasted.
   package var final: String
@@ -81,15 +82,40 @@ package struct History: Sendable {
       attributes: [.posixPermissions: 0o700]
     )
 
+    let line = Array((try record.jsonLine() + "\n").utf8)
     let fd = open(path, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0o600)
     guard fd >= 0 else { throw HistoryError.cannotOpen(path, errno) }
     defer { close(fd) }
+    // Keep the file private even if it was created with a looser mode.
+    fchmod(fd, 0o600)
 
-    // One write call per record, so concurrent appends can't interleave within a line.
-    let line = Array((try record.jsonLine() + "\n").utf8)
-    let written = line.withUnsafeBytes { write(fd, $0.baseAddress, $0.count) }
-    guard written == line.count else { throw HistoryError.cannotWrite(path, errno) }
-    guard fsync(fd) == 0 else { throw HistoryError.cannotWrite(path, errno) }
+    var status = stat()
+    guard fstat(fd, &status) == 0 else { throw HistoryError.cannotWrite(path, errno) }
+    do {
+      try writeAll(line, to: fd)
+    } catch {
+      // Never leave half a line for the next record to be glued onto.
+      ftruncate(fd, status.st_size)
+      throw error
+    }
+    // F_FULLFSYNC also flushes the drive's cache; fall back to fsync where unsupported.
+    guard fcntl(fd, F_FULLFSYNC) == 0 || fsync(fd) == 0 else {
+      throw HistoryError.cannotWrite(path, errno)
+    }
+  }
+
+  private func writeAll(_ bytes: [UInt8], to fd: Int32) throws {
+    var offset = 0
+    while offset < bytes.count {
+      let written = bytes.withUnsafeBytes { buffer in
+        write(fd, buffer.baseAddress?.advanced(by: offset), buffer.count - offset)
+      }
+      if written < 0 {
+        if errno == EINTR { continue }
+        throw HistoryError.cannotWrite(path, errno)
+      }
+      offset += written
+    }
   }
 }
 
