@@ -1,0 +1,49 @@
+# zeg
+
+On-device dictation for macOS.
+A Swift CLI holds all the logic;
+a thin Hammerspoon Spoon will handle the hotkey, recording pill and paste-back.
+See `README.md` for the user-facing side.
+
+Swift comes from Xcode or the Command Line Tools;
+the other tools are pinned in `mise.toml` and `mise.lock`.
+Run everything through the mise tasks (`mise tasks` lists them)
+rather than calling `swift` or the linters directly.
+
+## Building
+
+`mise run build` builds the release binary
+and ad-hoc signs it with `zeg.entitlements`.
+Never use `swift run`:
+it skips signing, and speech recognition can fail without it.
+`mise run smoke` builds, then runs the signed binary;
+extend it when a command gains something worth guarding.
+
+## Code layout
+
+- `Sources/ZegCore`: logic that needs no microphone or speech model,
+  such as replacement rules, config and history.
+  Unit-tested with swift-testing in `Tests/ZegCoreTests`.
+- `Sources/zeg`: the command-line interface and the speech engine.
+
+## Test data and privacy
+
+Dictations are private.
+Use only made-up sentences as test data, never real dictations,
+and keep the names of people, companies and internal systems
+out of code, fixtures, commit messages and issues.
+Public product names (for example AWS services) are fine.
+
+## Linting
+
+The pre-commit hook runs `hk.pkl`'s linters and formatters on staged files,
+so a commit may restage reformatted files or fail on a lint error.
+Fix the cause rather than skipping the hook with `HK=0` or `--no-verify`.
+The commit-msg hook rejects messages that are not conventional commits.
+
+## Git
+
+Changes go through pull requests against `main`.
+Renovate opens pull requests for tool, action and package bumps
+and automerges minor and patch updates;
+major updates wait for review.
