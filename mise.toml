@@ -31,7 +31,7 @@ run = ["swift build --configuration release", { task = "sign" }]
 
 [tasks.sign]
 description = "Ad-hoc sign the release binary with zeg.entitlements"
-run = 'codesign --force --sign - --entitlements zeg.entitlements "$(swift build --configuration release --show-bin-path)/zeg"'
+run = 'codesign --force --sign - --identifier zeg --entitlements zeg.entitlements .build/release/zeg'
 
 [tasks.test]
 description = "Run the unit tests"
@@ -42,9 +42,8 @@ description = "Run the signed release binary and check its signature"
 depends = ["build"]
 run = '''
 set -o errexit -o nounset -o pipefail
-bin="$(swift build --configuration release --show-bin-path)/zeg"
-"$bin" --version
-codesign --display --entitlements - "$bin" 2>/dev/null |
+.build/release/zeg --version
+codesign --display --entitlements - .build/release/zeg 2>/dev/null |
   grep --quiet com.apple.security.device.audio-input ||
   { echo "zeg is not signed with zeg.entitlements"; exit 1; }
 '''

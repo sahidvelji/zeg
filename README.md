@@ -31,7 +31,7 @@ mise run build   # builds and signs .build/release/zeg
 mise run test
 ```
 
-Don't use `swift run`: it skips the code signing zeg needs.
+Don't use `swift run`: it skips code signing.
 
 ## Credits
 

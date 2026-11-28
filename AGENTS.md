@@ -15,7 +15,7 @@ rather than calling `swift` or the linters directly.
 `mise run build` builds the release binary
 and ad-hoc signs it with `zeg.entitlements`.
 Never use `swift run`:
-it skips signing, and speech recognition can fail without it.
+it skips signing, so the binary lacks the entitlements the tasks expect.
 `mise run smoke` builds, then runs the signed binary;
 extend it when a command gains something worth guarding.
 

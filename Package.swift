@@ -2,6 +2,16 @@
 
 import PackageDescription
 
+// Opt in to language changes that later Swift versions make the default,
+// and fail the build on any warning.
+let swiftSettings: [SwiftSetting] = [
+  .enableUpcomingFeature("NonisolatedNonsendingByDefault"),
+  .enableUpcomingFeature("InferIsolatedConformances"),
+  .enableUpcomingFeature("MemberImportVisibility"),
+  .enableUpcomingFeature("ExistentialAny"),
+  .treatAllWarnings(as: .error),
+]
+
 let package = Package(
   name: "zeg",
   platforms: [.macOS("26")],
@@ -17,9 +27,14 @@ let package = Package(
       dependencies: [
         "ZegCore",
         .product(name: "ArgumentParser", package: "swift-argument-parser"),
-      ]
+      ],
+      swiftSettings: swiftSettings
     ),
-    .target(name: "ZegCore"),
-    .testTarget(name: "ZegCoreTests", dependencies: ["ZegCore"]),
+    .target(name: "ZegCore", swiftSettings: swiftSettings),
+    .testTarget(
+      name: "ZegCoreTests",
+      dependencies: ["ZegCore"],
+      swiftSettings: swiftSettings
+    ),
   ]
 )

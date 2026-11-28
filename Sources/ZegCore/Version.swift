@@ -1,2 +1,4 @@
 /// The version `zeg --version` prints.
-public let zegVersion = "0.1.0-dev"
+///
+/// The release workflow rewrites this value from the git tag before building.
+package let zegVersion = "0.1.0-dev"
