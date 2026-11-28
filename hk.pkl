@@ -1,0 +1,42 @@
+amends "package://github.com/jdx/hk/releases/download/v2.14.0/hk@2.14.0#/Config.pkl"
+
+import "package://github.com/jdx/hk/releases/download/v2.14.0/hk@2.14.0#/Builtins.pkl"
+
+steps {
+  // Any file
+  ["betterleaks"] = Builtins.betterleaks
+  ["trailing-whitespace"] = (Builtins.trailing_whitespace) {
+    // Two trailing spaces are a Markdown line break; rumdl handles whitespace there.
+    exclude = "**/*.md"
+  }
+  ["newlines"] = Builtins.newlines
+  ["typos"] = Builtins.typos
+
+  // Swift: swift-format ships with the Swift toolchain and reads .swift-format.
+  // --strict makes warnings fail the check.
+  ["swift-format"] = new Step {
+    glob = "**/*.swift"
+    check = "swift format lint --strict {{ files }}"
+    fix = "swift format --in-place {{ files }}"
+  }
+
+  // Data and docs
+  ["tombi"] = Builtins.tombi
+  ["tombi-format"] = Builtins.tombi_format
+  ["ryl"] = Builtins.ryl
+  ["ryl-format"] = Builtins.ryl_format
+  ["biome"] = Builtins.biome
+  ["rumdl"] = Builtins.rumdl
+  ["pkl-format"] = Builtins.pkl_format
+
+  // GitHub Actions: correctness and security checks for workflows
+  ["jactionlint"] = Builtins.jactionlint
+}
+
+hooks {
+  ["commit-msg"] {
+    steps {
+      ["conventional-commit"] = Builtins.check_conventional_commit
+    }
+  }
+}

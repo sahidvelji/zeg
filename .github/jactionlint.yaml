@@ -1,0 +1,6 @@
+profile: pedantic
+rules:
+  # Fail on the online warnings, which nobody reads on an automerged PR.
+  ref-version-mismatch: error
+  archived-uses: error
+  repojacking: error
