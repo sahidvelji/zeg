@@ -55,17 +55,30 @@ printf 'I use dynamo db daily.\n' |
 grep --quiet '"final":"I use DynamoDB daily."' "$tmp/history.jsonl" ||
   { echo "zeg finish wrote no history record"; exit 1; }
 
-# Each shell's completion script generates and offers every subcommand;
-# zsh and bash also parse it (fish isn't installed on macOS).
+# Each shell's completion script generates and offers every subcommand
+# that zeg --help lists.
+commands="$(.build/release/zeg --help | awk '/^SUBCOMMANDS:/ { found = 1; next } found && /^  [a-z]/ { print $1 }')"
+[ -n "$commands" ] || { echo "zeg --help lists no subcommands"; exit 1; }
 for shell in zsh bash fish; do
   .build/release/zeg --generate-completion-script "$shell" >"$tmp/completion.$shell"
-  for command in listen finish; do
-    grep --quiet "$command" "$tmp/completion.$shell" ||
+  for command in $commands; do
+    # fish names subcommands in other strings too, so match its offer of one.
+    case "$shell" in
+      fish) pattern="-fa '$command'" ;;
+      *) pattern="$command" ;;
+    esac
+    grep --quiet --word-regexp --fixed-strings -e "$pattern" "$tmp/completion.$shell" ||
       { echo "$shell completion script lacks $command"; exit 1; }
   done
 done
+
+# The scripts parse and register a completion for zeg.
+head -n 1 "$tmp/completion.zsh" | grep --quiet --line-regexp '#compdef zeg' ||
+  { echo "zsh completion script lacks its #compdef line"; exit 1; }
 zsh -n "$tmp/completion.zsh"
-bash -n "$tmp/completion.bash"
+bash -c '. "$1" && complete -p zeg' _ "$tmp/completion.bash" >/dev/null
+# fish isn't installed on macOS, so it is parsed only where it is.
+if command -v fish >/dev/null; then fish --no-execute "$tmp/completion.fish"; fi
 '''
 
 [tasks.dist]

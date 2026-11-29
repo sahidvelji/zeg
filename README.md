@@ -49,12 +49,25 @@ then start a new shell:
 ```sh
 mkdir -p ~/.zfunc
 zeg --generate-completion-script zsh >~/.zfunc/_zeg
-# in ~/.zshrc, before compinit:
+# then in ~/.zshrc:
 fpath=(~/.zfunc $fpath)
+autoload -Uz compinit && compinit  # unless ~/.zshrc already runs it
 ```
 
-For bash, source the script from `~/.bashrc`;
-for fish, save it as `~/.config/fish/completions/zeg.fish`.
+For bash, add this line to `~/.bash_profile` (or `~/.bashrc`):
+
+```sh
+eval "$(zeg --generate-completion-script bash)"
+```
+
+For fish, save the script as `~/.config/fish/completions/zeg.fish`:
+
+```sh
+zeg --generate-completion-script fish >~/.config/fish/completions/zeg.fish
+```
+
+A saved script doesn't change when zeg does,
+so generate it again after upgrading.
 
 ## Configuration
 
