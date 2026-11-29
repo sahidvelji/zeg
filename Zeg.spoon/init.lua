@@ -21,12 +21,14 @@ obj.license = "MIT - https://opensource.org/licenses/MIT"
 --- If nil, the first dictation looks up `zeg` on the login shell's PATH.
 obj.binary = nil
 
--- "idle", "recording" or "finishing".
+-- "idle", "recording", "stopping" (SIGINT sent, waiting for zeg listen
+-- to print what it heard) or "finishing" (zeg finish is running).
 local state = "idle"
 local task = nil
 local window = nil
 local app = ""
 local startedAt = 0
+local duration = 0
 
 local function trim(s)
   return (s:gsub("^%s+", ""):gsub("%s+$", ""))
@@ -65,7 +67,7 @@ local function paste(text)
   end)
 end
 
-local function finish(listenOutput, duration)
+local function finish(listenOutput)
   state = "finishing"
   local args = { "finish", "--json", "--app", app, "--duration", string.format("%.1f", duration) }
   task = hs.task.new(obj.binary, function(exitCode, stdout, stderr)
@@ -80,9 +82,14 @@ local function finish(listenOutput, duration)
       paste(stdout)
     end
   end, args)
-  task:start()
+  -- Input given before start is written to stdin, which is then closed;
+  -- a task started without input gets its stdin closed at launch.
   task:setInput(listenOutput)
-  task:closeInput()
+  if not task:start() then
+    state = "idle"
+    task = nil
+    hs.alert.show("zeg: can't run " .. obj.binary, 5)
+  end
 end
 
 local function start()
@@ -96,8 +103,19 @@ local function start()
   app = (frontmost and frontmost:bundleID()) or ""
   startedAt = hs.timer.secondsSinceEpoch()
   state = "recording"
-  task = hs.task.new(path, function(exitCode, stdout, stderr)
-    local duration = hs.timer.secondsSinceEpoch() - startedAt
+  -- hs.task reads a pipe only once the task exits, and a long dictation's
+  -- JSON can outgrow the pipe and block zeg listen, while a streaming
+  -- callback can deliver the last output after the task has ended.
+  -- So zeg listen writes to a file, created readable by the user alone,
+  -- and the shell execs it so that SIGINT reaches zeg itself.
+  local output = os.tmpname()
+  task = hs.task.new("/bin/sh", function(exitCode, _, stderr)
+    local file = io.open(output, "r")
+    local stdout = file and file:read("a") or ""
+    if file then
+      file:close()
+    end
+    os.remove(output)
     if exitCode ~= 0 then
       state = "idle"
       task = nil
@@ -107,9 +125,9 @@ local function start()
       state = "idle"
       task = nil
     else
-      finish(stdout, duration)
+      finish(stdout)
     end
-  end, { "listen", "--json" })
+  end, { "-c", 'exec "$0" listen --json > "$1"', path, output })
   if not task:start() then
     state = "idle"
     task = nil
@@ -120,12 +138,15 @@ end
 --- Zeg:toggle()
 --- Method
 --- Starts a dictation, or stops the current one and pastes its text.
---- Does nothing while the previous dictation is being finished.
+--- Does nothing while the previous dictation is being stopped or finished.
 function obj:toggle()
   if state == "idle" then
     start()
   elseif state == "recording" then
-    -- SIGINT makes zeg listen print what it heard and exit.
+    -- One SIGINT makes zeg listen print what it heard and exit;
+    -- a second would lose the text, so later presses are ignored.
+    state = "stopping"
+    duration = hs.timer.secondsSinceEpoch() - startedAt
     task:interrupt()
   end
   return self
