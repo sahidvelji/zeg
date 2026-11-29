@@ -140,6 +140,21 @@ To start a regex with `#`, write `\#`,
 since a line starting with `#` is a comment.
 When two rules have the same first column, the later one wins.
 
+### Snippets
+
+In the second column, `\n` is a line break and `\t` a tab,
+so a spoken phrase can insert longer text:
+
+```tsv
+sign off	Cheers,\nThe team
+```
+
+Saying "Thanks for the help. Sign off" then gives
+"Thanks for the help. Cheers," and "The team" on two lines.
+Write `\\` for a backslash and `\$` for a dollar sign;
+any other backslash is an error,
+which zeg warns about and then applies no replacement rules until it is fixed.
+
 ## History
 
 `zeg finish` appends one JSON object per line to the history file,
