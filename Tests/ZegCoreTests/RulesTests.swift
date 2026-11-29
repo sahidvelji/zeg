@@ -268,6 +268,55 @@ private func rule(_ heard: String, _ meant: String, regex: Bool = false) -> Rule
   }
 }
 
+@Suite struct EscapeTests {
+  @Test func insertsLineBreaksAndTabsFromAPhraseRule() throws {
+    let set = try rules(#"sign off\#tCheers,\nThe team\t(made up)"#)
+    let result = set.apply(to: "Thanks for the help. Sign off")
+    #expect(result.text == "Thanks for the help. Cheers,\nThe team\t(made up)")
+    #expect(
+      result.replacements == [
+        Replacement(
+          heard: "Sign off", meant: "Cheers,\nThe team\t(made up)",
+          rule: rule("sign off", #"Cheers,\nThe team\t(made up)"#))
+      ])
+  }
+
+  @Test(arguments: [
+    (#"C:\\new"#, #"C:\new"#),
+    (#"\\n"#, #"\n"#),
+    (#"costs \$5"#, "costs $5"),
+    (#"\n  "#, "\n"),
+  ])
+  func readsEscapesInAPhraseRule(meant: String, expected: String) throws {
+    #expect(try rules("say it\t\(meant)").apply(to: "say it").text == expected)
+  }
+
+  @Test(arguments: [
+    (#"- [ ] $1\n"#, "- [ ] abc\n"),
+    (#"\t$1"#, "\tabc"),
+    (#"\\n"#, #"\n"#),
+    (#"\$1"#, "$1"),
+    (#"\\$1"#, #"\abc"#),
+  ])
+  func readsEscapesInARegexRule(meant: String, expected: String) throws {
+    #expect(try rules("x(abc)\t\(meant)\tregex").apply(to: "xabc").text == expected)
+  }
+
+  @Test(arguments: [
+    (#"C:\Users"#, false, #"meant has \U"#),
+    (#"end\"#, false, #"meant has a trailing \"#),
+    (#"\d"#, true, #"meant has \d"#),
+  ])
+  func rejectsOtherBackslashes(meant: String, regex: Bool, start: String) {
+    let contents = "x\t\(meant)" + (regex ? "\tregex" : "")
+    #expect(
+      throws: RuleError(
+        source: "rules.tsv", line: 1,
+        reason: start + #"; escapes are \n, \t, \\ for a backslash and \$ for a dollar sign"#)
+    ) { try rules(contents) }
+  }
+}
+
 @Suite struct RuleFileTests {
   @Test func skipsBlankLinesAndComments() throws {
     let set = try rules(

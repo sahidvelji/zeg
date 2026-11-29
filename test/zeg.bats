@@ -71,6 +71,12 @@ completion_offers_every_subcommand() {
   printf 'I use DynamoDB daily.' | cmp - out
 }
 
+@test "zeg finish expands escapes in a rule into a snippet" {
+  printf 'sign off\tCheers,\\nThe team\n' >rules.tsv
+  "$zeg" finish --config config.toml <<<'Thanks for the help. Sign off' >out
+  printf 'Thanks for the help. Cheers,\nThe team' | cmp - out
+}
+
 @test "zeg finish appends a history record" {
   "$zeg" finish --config config.toml --app com.example.editor \
     <<<'I use dynamo db daily.' >/dev/null

@@ -110,6 +110,7 @@ blank lines and lines starting with `#` are skipped.
 
 ```tsv
 dynamo db	DynamoDB
+dot md	.md
 you know	
 version (\d+) point (\d+)	v$1.$2	regex
 ```
@@ -139,6 +140,20 @@ and an empty second column deletes only what the regex matched.
 To start a regex with `#`, write `\#`,
 since a line starting with `#` is a comment.
 When two rules have the same first column, the later one wins.
+
+### Snippets
+
+In the second column, `\n` is a line break and `\t` a tab,
+so a spoken phrase can insert longer text:
+
+```tsv
+sign off	Cheers,\nThe team
+```
+
+Saying "Thanks for the help. Sign off" then gives
+"Thanks for the help. Cheers," and "The team" on two lines.
+Write `\\` for a backslash and `\$` for a dollar sign;
+any other backslash is an error, like any other mistake in a rule file.
 
 ## History
 
