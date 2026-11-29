@@ -5,6 +5,7 @@
 "aqua:owenlamont/ryl" = "0.30.0"
 betterleaks = "v1.10.1"
 biome = "2.6.2"
+git-cliff = "2.14.2"
 hk = { version = "2.14.0", workflow = "release.yml" }
 jactionlint = { version = "v2.6.0", workflow = "release.yaml" }
 pkl = "0.33.1"
@@ -85,4 +86,15 @@ archive="dist/zeg-$version-macos-arm64.tar.gz"
 tar --create --gzip --file "$archive" --directory "$staging" zeg LICENSE README.md
 rm -rf "$staging"
 echo "$archive"
+'''
+
+[tasks.next-version]
+description = "Print the next release's version, or nothing if no commit since the last release needs one"
+shell = "bash -c"
+run = '''
+set -o errexit -o nounset -o pipefail
+# git-cliff reads cliff.toml: feat, fix and perf commits release; others don't.
+next="$(git-cliff --bumped-version)"
+latest="$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || true)"
+[ "$next" = "$latest" ] || echo "${next#v}"
 '''

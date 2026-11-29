@@ -35,6 +35,8 @@ mise use --global github:sahidvelji/zeg
 ```
 
 mise checks the archive against its GitHub build attestation.
+A release is published automatically for every change merged to `main`
+that adds a feature or fixes a bug.
 Releases are built on macOS 26 for Apple silicon and are not notarized.
 
 ## Configuration

@@ -1,0 +1,31 @@
+# git-cliff works out each release's version and notes from conventional commits.
+# Only commits that change the shipped tool count; docs, CI and chores don't release.
+
+[changelog]
+body = """
+{% for group, commits in commits | group_by(attribute="group") %}
+### {{ group | striptags | trim }}
+{% for commit in commits %}
+- {% if commit.scope %}**{{ commit.scope }}:** {% endif %}{{ commit.message | upper_first }}\
+{% endfor %}
+{% endfor %}
+"""
+trim = true
+
+[git]
+conventional_commits = true
+filter_unconventional = true
+filter_commits = true
+commit_parsers = [
+  { message = "^feat", group = "<!-- 0 -->Features" },
+  { message = "^fix", group = "<!-- 1 -->Fixes" },
+  { message = "^perf", group = "<!-- 2 -->Performance" },
+  { message = ".*", skip = true },
+]
+tag_pattern = "v[0-9].*"
+
+[bump]
+# Before 1.0, a breaking change bumps the minor version.
+breaking_always_bump_major = false
+features_always_bump_minor = true
+initial_tag = "v0.1.0"
