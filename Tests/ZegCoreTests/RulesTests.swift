@@ -231,6 +231,26 @@ private func rule(_ heard: String, _ meant: String, regex: Bool = false) -> Rule
     #expect(set.apply(to: "xabc").text == "abc2")
   }
 
+  /// With 10 or more groups, NSRegularExpression reads two digits.
+  @Test(arguments: [("$10", "j"), ("$100", "j0"), ("$010", "a0"), ("$0", "abcdefghij")])
+  func readsAsManyDigitsAsTheGroupCountHas(meant: String, expected: String) throws {
+    let set = try rules("(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)\t\(meant)\tregex")
+    #expect(set.apply(to: "abcdefghij").text == expected)
+  }
+
+  @Test func rejectsAMissingTwoDigitGroup() {
+    #expect(throws: RuleError.self) { try rules("(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)\t$11\tregex") }
+  }
+
+  @Test(arguments: [("x\t$0\tregex", "x"), ("x\tend$\tregex", "end$")])
+  func acceptsTheWholeMatchAndATrailingDollarSign(contents: String, expected: String) throws {
+    #expect(try rules(contents).apply(to: "x").text == expected)
+  }
+
+  @Test func seesAGroupBeforeACombiningMark() {
+    #expect(throws: RuleError.self) { try rules("x\t$1\u{20E3}\tregex") }
+  }
+
   @Test func keepsAnEscapedDollarSign() throws {
     let set = try rules("five dollars\t\\$5\tregex")
     #expect(set.apply(to: "pay five dollars").text == "pay $5")
@@ -400,6 +420,10 @@ private func rule(_ heard: String, _ meant: String, regex: Bool = false) -> Rule
     (
       "five dollars\t$5\tregex", 1,
       "meant uses $5, but the regex has 0 capture groups; write \\$ for a literal $"
+    ),
+    (
+      "f(ive) dollars\t$5\tregex", 1,
+      "meant uses $5, but the regex has 1 capture group; write \\$ for a literal $"
     ),
   ])
   func reportsTheFileAndLineOfBadRules(contents: String, line: Int, reason: String) {

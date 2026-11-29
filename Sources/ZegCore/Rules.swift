@@ -217,8 +217,8 @@ package struct RuleSet {
     let template = unescape(meant, isTemplate: true)
     if let group = missingGroupReference(in: template, groupCount: regex.numberOfCaptureGroups) {
       throw fail(
-        "meant uses $\(group), but the regex has \(regex.numberOfCaptureGroups) capture groups;"
-          + " write \\$ for a literal $"
+        "meant uses $\(group), but the regex has \(regex.numberOfCaptureGroups) capture"
+          + " group\(regex.numberOfCaptureGroups == 1 ? "" : "s"); write \\$ for a literal $"
       )
     }
     return .regex(
@@ -238,17 +238,19 @@ package struct RuleSet {
   /// for NSRegularExpression, which reads a backslash as making the next character literal;
   /// a trailing backslash is escaped so it stays.
   /// Escapes are read left to right, so `\\n` is a backslash followed by `n`.
+  /// Like NSRegularExpression, it reads Unicode scalars, so a combining mark
+  /// after a backslash is what the backslash escapes.
   private static func unescape(_ meant: String, isTemplate: Bool) -> String {
-    var result = ""
-    var characters = meant.makeIterator()
-    while let character = characters.next() {
-      guard character == "\\" else {
-        result.append(character)
+    var result = String.UnicodeScalarView()
+    var scalars = meant.unicodeScalars.makeIterator()
+    while let scalar = scalars.next() {
+      guard scalar == "\\" else {
+        result.append(scalar)
         continue
       }
-      guard let next = characters.next() else {
+      guard let next = scalars.next() else {
         // A template would drop a trailing backslash, so escape it to keep it as written.
-        result += isTemplate ? "\\\\" : "\\"
+        result.append(contentsOf: isTemplate ? "\\\\".unicodeScalars : "\\".unicodeScalars)
         break
       }
       switch next {
@@ -256,39 +258,46 @@ package struct RuleSet {
       case "t": result.append("\t")
       case "\\", "$":
         // NSRegularExpression reads these escapes itself, giving the same result.
-        if isTemplate { result += [character, next] } else { result.append(next) }
-      default: result += [character, next]
+        if isTemplate { result.append(scalar) }
+        result.append(next)
+      default:
+        result.append(scalar)
+        result.append(next)
       }
     }
-    return result
+    return String(result)
   }
 
   /// Returns the first `$N` in a replacement template that names a missing capture group,
   /// ignoring escaped `\$`.
   ///
-  /// Like NSRegularExpression, the first digit is always part of the group number
-  /// and each later digit only while the number names a group,
-  /// so with one group `$12` is group 1 followed by "2".
+  /// Like NSRegularExpression, it reads up to as many digits as the group count has,
+  /// at least one, so with 1 group `$12` is group 1 followed by "2",
+  /// and with 10 groups `$11` is a missing group 11.
   private static func missingGroupReference(in template: String, groupCount: Int) -> Int? {
-    var characters = template.makeIterator()
-    var pending = characters.next()
-    while let character = pending {
-      pending = characters.next()
-      if character == "\\" {
-        pending = characters.next()
-      } else if character == "$", let first = pending?.wholeNumberValue, pending?.isASCII == true {
-        guard first <= groupCount else { return first }
-        var group = first
-        pending = characters.next()
-        while let next = pending, next.isASCII, let digit = next.wholeNumberValue,
-          group * 10 + digit <= groupCount
-        {
-          group = group * 10 + digit
-          pending = characters.next()
+    let maxDigits = String(groupCount).count
+    var scalars = template.unicodeScalars.makeIterator()
+    var pending = scalars.next()
+    while let scalar = pending {
+      pending = scalars.next()
+      if scalar == "\\" {
+        pending = scalars.next()
+      } else if scalar == "$" {
+        var group: Int?
+        var digits = 0
+        while digits < maxDigits, let next = pending, let digit = asciiDigit(next) {
+          group = (group ?? 0) * 10 + digit
+          digits += 1
+          pending = scalars.next()
         }
+        if let group, group > groupCount { return group }
       }
     }
     return nil
+  }
+
+  private static func asciiDigit(_ scalar: Unicode.Scalar) -> Int? {
+    ("0"..."9").contains(scalar) ? Int(scalar.value - Unicode.Scalar("0").value) : nil
   }
 
   // MARK: Phrase rules
