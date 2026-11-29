@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/sahidvelji/zeg/main/schemas/config.schema.json",
+  "title": "zeg config",
+  "description": "zeg's config.toml. Every setting is optional. Relative paths are relative to the config file's directory, and ~/ is the home directory.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "locale": {
+      "description": "The locale to transcribe, as a BCP 47 tag. zeg falls back to en-US if the speech model doesn't support it.",
+      "type": "string",
+      "default": "en-CA",
+      "examples": [
+        "en-CA",
+        "en-US"
+      ]
+    },
+    "replacements": {
+      "description": "Replacement rule files, applied in order. Files that don't exist are skipped.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "not": {
+          "pattern": "^~[^/]"
+        }
+      },
+      "default": [
+        "replacements.tsv"
+      ]
+    },
+    "history": {
+      "description": "The history file zeg finish appends to.",
+      "type": "string",
+      "pattern": "[^/]$",
+      "not": {
+        "pattern": "^~[^/]"
+      },
+      "default": "~/.local/share/zeg/history.jsonl"
+    }
+  }
+}

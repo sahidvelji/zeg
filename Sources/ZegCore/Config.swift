@@ -36,7 +36,8 @@ package struct Config: Equatable, Sendable {
   /// The history file.
   package var history: String
 
-  private static let keys = ["locale", "replacements", "history"]
+  /// The settings a config file may contain.
+  package static let keys = ["locale", "replacements", "history"]
 
   package init(locale: String, replacements: [String], history: String) {
     self.locale = locale

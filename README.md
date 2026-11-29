@@ -70,6 +70,16 @@ A mistake in the config, such as an unknown key or a value of the wrong type,
 prints a warning and uses that setting's default,
 so it never stops a dictation.
 
+[`schemas/config.schema.json`](schemas/config.schema.json) describes the file.
+Editors and linters that read JSON Schema for TOML,
+such as [tombi](https://tombi-toml.github.io/tombi/),
+can check a config before zeg reads it
+when its first line names the schema:
+
+```toml
+#:schema https://raw.githubusercontent.com/sahidvelji/zeg/main/schemas/config.schema.json
+```
+
 ## Replacement rules
 
 Each line of a rule file is `heard<TAB>meant`;
@@ -114,6 +124,10 @@ before printing, so a dictation is saved even if pasting goes wrong.
 Records are never rewritten.
 The file holds text only, never audio,
 and is created readable by you alone.
+[`schemas/history-record.schema.json`](schemas/history-record.schema.json)
+describes one record.
+Later versions may add fields but never rename or remove them,
+so a reader should ignore fields it doesn't know.
 
 ## Building
 

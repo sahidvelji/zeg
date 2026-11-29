@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/sahidvelji/zeg/main/schemas/history-record.schema.json",
+  "title": "zeg history record",
+  "description": "One line of zeg's history.jsonl: a single dictation. Records are append-only and never rewritten. Later versions of zeg may add fields but never rename or remove them, so readers should ignore fields they don't know.",
+  "type": "object",
+  "required": [
+    "id",
+    "ts",
+    "primary",
+    "outputs",
+    "final",
+    "replacements"
+  ],
+  "properties": {
+    "id": {
+      "description": "A lowercase UUIDv7, so ids sort by time. Corrections refer to a record by its id.",
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "ts": {
+      "description": "When the record was made, in ISO 8601 with the local UTC offset.",
+      "type": "string",
+      "format": "date-time",
+      "examples": [
+        "2026-11-28T21:04:05-05:00"
+      ]
+    },
+    "primary": {
+      "description": "The engine whose text was used; a key of outputs.",
+      "type": "string",
+      "examples": [
+        "speechtranscriber"
+      ]
+    },
+    "outputs": {
+      "description": "The raw text from each engine, keyed by engine name and trimmed of surrounding whitespace: exactly what the replacement rules saw.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "final": {
+      "description": "The text after replacement rules: what was pasted.",
+      "type": "string"
+    },
+    "app": {
+      "description": "The bundle id of the app the text was for, when known.",
+      "type": "string",
+      "examples": [
+        "com.example.editor"
+      ]
+    },
+    "duration_s": {
+      "description": "How long the recording lasted, in seconds, when known.",
+      "type": "number",
+      "minimum": 0
+    },
+    "replacements": {
+      "description": "The replacements made, in order, as [heard, meant] pairs. An empty meant means the phrase was deleted.",
+      "type": "array",
+      "items": {
+        "type": "array",
+        "prefixItems": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "string"
+          }
+        ],
+        "items": false,
+        "minItems": 2
+      }
+    }
+  }
+}

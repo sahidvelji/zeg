@@ -23,7 +23,8 @@ package struct HistoryRecord: Codable, Equatable, Sendable {
   /// The replacements made, as `[heard, meant]` pairs.
   package var replacements: [[String]]
 
-  enum CodingKeys: String, CodingKey {
+  /// The record's JSON field names, which schemas/history-record.schema.json describes.
+  package enum CodingKeys: String, CodingKey, CaseIterable {
     case id, ts, primary, outputs, final, app, replacements
     case durationSeconds = "duration_s"
   }
