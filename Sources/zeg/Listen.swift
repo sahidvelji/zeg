@@ -31,8 +31,8 @@ struct Listen: AsyncParsableCommand {
       With --ready-file, zeg creates that file once audio from the microphone \
       reaches the speech engine, so a caller can show when to start speaking.
 
-      If zeg is still running 10 seconds after SIGINT, it exits with an error, \
-      losing the text.
+      If zeg hasn't heard everything 10 seconds after SIGINT, even while it is still \
+      starting up or downloading the speech model, it exits with an error, losing the text.
       """
   )
 
@@ -78,9 +78,19 @@ struct Listen: AsyncParsableCommand {
 
   @MainActor
   func run() async throws {
+    // If zeg hasn't heard everything soon after SIGINT, even while still starting up,
+    // it gives up rather than leave its caller waiting; cancelled once results are in.
+    let stopTimeout = DispatchWorkItem {
+      printError(
+        "zeg: listen didn't stop within \(Self.stopTimeout) seconds, so the text was lost")
+      _exit(EXIT_FAILURE)
+    }
     // Handle SIGINT before any slow setup, so a stop that arrives early
     // waits in the stream until capture is running instead of being missed.
-    let stopRequests = Self.stopRequests()
+    let stopRequests = Self.stopRequests {
+      DispatchQueue.global().asyncAfter(
+        deadline: .now() + .seconds(Self.stopTimeout), execute: stopTimeout)
+    }
     // Hold the watch for the whole run; a released dispatch source stops firing.
     let parentWatch = Self.exitWhenParentExits()
     defer { parentWatch.cancel() }
@@ -141,9 +151,8 @@ struct Listen: AsyncParsableCommand {
     // On SIGINT, stop the microphone and let the analyzer finish what it has heard.
     for await _ in stopRequests { break }
     let stoppedAt = DispatchTime.now().uptimeNanoseconds
-    // A second Ctrl-C kills zeg, in case finishing ever hangs, and so does the timeout.
+    // A second Ctrl-C kills zeg, in case finishing ever hangs.
     signal(SIGINT, SIG_DFL)
-    Self.exitIfStillRunning(after: Self.stopTimeout)
     capture.stop()
     // Print what was heard even if finishing fails, then report the failure.
     var finishError: (any Error)?
@@ -161,6 +170,8 @@ struct Listen: AsyncParsableCommand {
     }
     defer { deadline.cancel() }
     let (builder, resultsError) = await output.value
+    // Everything heard is in; never interrupt the history write or the printing.
+    stopTimeout.cancel()
 
     let transcript = builder.transcript(
       engine: HistoryRecord.speechTranscriber, locale: tag, microphones: capture.deviceNames)
@@ -169,9 +180,10 @@ struct Listen: AsyncParsableCommand {
       FileHandle.standardOutput.write(Data((try transcript.jsonLine() + "\n").utf8))
     }
     if finish, let transcript {
-      // Listened from the first audio, the moment the caller showed to start speaking.
+      // Listened from the first audio, the moment the caller showed to start speaking;
+      // a stop that arrived before any audio listened for no time.
       let duration = capture.firstAudioTime.map { first in
-        (Double(stoppedAt &- first) / 1_000_000).rounded() / 1000
+        stoppedAt > first ? (Double(stoppedAt - first) / 1_000_000).rounded() / 1000 : 0
       }
       try finishDictation(transcript, config: config, durationSeconds: duration)
     }
@@ -205,15 +217,6 @@ struct Listen: AsyncParsableCommand {
       printError("warning: \(warning)")
     }
     if let output = result.output { printText(output) }
-  }
-
-  /// Exits with an error if zeg hasn't exited `seconds` from now,
-  /// so a hung engine never leaves its caller waiting.
-  private static func exitIfStillRunning(after seconds: Int) {
-    DispatchQueue.global().asyncAfter(deadline: .now() + .seconds(seconds)) {
-      printError("zeg: listen didn't stop within \(seconds) seconds, so the text was lost")
-      _exit(EXIT_FAILURE)
-    }
   }
 
   /// Creates the ready file off the audio thread, so file I/O never delays audio.
@@ -257,15 +260,19 @@ struct Listen: AsyncParsableCommand {
     return (builder, error)
   }
 
-  /// Returns a stream that yields once per SIGINT, replacing the default handler.
+  /// Returns a stream that yields once per SIGINT, replacing the default handler,
+  /// and calls `onStop` as each SIGINT arrives, before anyone reads the stream.
   ///
   /// The signal source is running before this returns,
   /// so a signal that arrives before anyone reads the stream is kept, not lost.
-  private static func stopRequests() -> AsyncStream<Void> {
+  private static func stopRequests(onStop: @escaping @Sendable () -> Void) -> AsyncStream<Void> {
     signal(SIGINT, SIG_IGN)
     let source = DispatchSource.makeSignalSource(signal: SIGINT, queue: .global())
     return AsyncStream { continuation in
-      source.setEventHandler { continuation.yield() }
+      source.setEventHandler {
+        onStop()
+        continuation.yield()
+      }
       source.resume()
       continuation.onTermination = { _ in source.cancel() }
     }

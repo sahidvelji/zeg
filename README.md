@@ -34,7 +34,8 @@ Early development.
   reaches the speech engine, so the Spoon can show when to start speaking.
   With `--finish`, it does what `zeg finish` does once stopped,
   so one process records, applies the rules and saves the dictation.
-  If it hasn't exited 10 seconds after Ctrl-C, it gives up with an error.
+  If it hasn't heard everything 10 seconds after Ctrl-C,
+  even while still starting up, it gives up with an error.
 - `zeg finish`: applies replacement rules to text on stdin,
   appends a record to the history file, then prints the result.
   `zeg listen | zeg finish` is the whole pipeline.
