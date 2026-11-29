@@ -95,6 +95,9 @@ run = '''
 set -o errexit -o nounset -o pipefail
 # git-cliff reads cliff.toml: feat, fix and perf commits release; others don't.
 next="$(git-cliff --bumped-version)"
+# A release from an older commit than the newest tag would go out of order.
+newer="$(git tag --list 'v[0-9]*' --no-merged HEAD)"
+[ -z "$newer" ] || { echo "HEAD is behind release $newer; not releasing" >&2; exit 1; }
 latest="$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || true)"
 [ "$next" = "$latest" ] || echo "${next#v}"
 '''

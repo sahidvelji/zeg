@@ -16,18 +16,47 @@ concurrency:
   queue: max
 
 jobs:
+  plan:
+    name: plan
+    runs-on: macos-26
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # git-cliff needs every commit and tag to work out the next version.
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Only git-cliff, so a push that releases nothing skips installing Swift.
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        with:
+          cache: false
+          install_args: git-cliff
+
+      - name: Work out the version
+        id: version
+        shell: bash
+        run: |
+          version="$(mise run next-version)"
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+
   release:
     name: release
+    needs: plan
+    if: ${{ needs.plan.outputs.version != '' }}
     runs-on: macos-26
     timeout-minutes: 15
     permissions:
       contents: write # create the tag and release
       id-token: write # OIDC token to sign the attestation, which mise verifies
       attestations: write # store the attestation
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # git-cliff needs every commit and tag to work out the next version.
           fetch-depth: 0
           persist-credentials: false
 
@@ -36,39 +65,28 @@ jobs:
         with:
           cache: false
 
-      - name: Work out the version
-        id: version
-        shell: bash
-        run: echo "version=$(mise run next-version)" >>"$GITHUB_OUTPUT"
-
-      - if: ${{ steps.version.outputs.version != '' }}
-        run: mise run test
+      - run: mise run test
         shell: bash
 
       - name: Build the archive
-        if: ${{ steps.version.outputs.version != '' }}
         id: dist
         shell: bash
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
         run: |
           archive="$(mise run dist "$VERSION" | tail -n 1)"
           echo "archive=$archive" >>"$GITHUB_OUTPUT"
 
-      - if: ${{ steps.version.outputs.version != '' }}
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: ${{ steps.dist.outputs.archive }}
 
       - name: Publish the release
-        if: ${{ steps.version.outputs.version != '' }}
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.version.outputs.version }}
           ARCHIVE: ${{ steps.dist.outputs.archive }}
         run: |
           notes="$(mktemp)"
-          git-cliff --unreleased --tag "v$VERSION" --strip all >"$notes"
+          mise exec -- git-cliff --unreleased --tag "v$VERSION" --strip all \
+            >"$notes"
           gh release create "v$VERSION" "$ARCHIVE" \
             --target "$GITHUB_SHA" --title "v$VERSION" --notes-file "$notes"

@@ -51,9 +51,12 @@ the release workflow publishes a new version
 whenever `main` gains a `feat`, `fix` or `perf` commit since the last release
 (`fix` and `perf` bump the patch version, `feat` the minor,
 and a breaking change the minor while below 1.0; see `cliff.toml`).
-So pick the commit type by what users get;
-the PR title becomes the squash-merged commit:
-`docs`, `ci`, `build`, `test`, `refactor` and `chore` never release.
+So pick the commit type by what users get:
+`docs`, `ci`, `build`, `test`, `refactor`, `style` and `chore` don't release
+unless marked breaking.
+The squash-merged commit takes the PR title,
+or the commit's own subject for a single-commit PR, so keep both right.
+Title a revert `fix: revert …`, since GitHub's `Revert "…"` title never releases.
 `mise run next-version` prints the version the next release would get.
 Renovate opens pull requests for tool, action and package bumps
 and automerges minor and patch updates;
