@@ -57,6 +57,12 @@ final class MicrophoneCapture: @unchecked Sendable {
   /// Called once, on the audio thread, when the first audio reaches the analyzer.
   let onFirstAudio: (@Sendable () -> Void)?
 
+  /// When the first audio reached the analyzer, in `DispatchTime` uptime nanoseconds,
+  /// or nil if none has yet.
+  var firstAudioTime: UInt64? {
+    lock.withLock { firstAudioUptime }
+  }
+
   /// The names of the input devices captured from, in the order used.
   var deviceNames: [String] {
     queue.sync { usedDeviceNames }
@@ -118,10 +124,9 @@ final class MicrophoneCapture: @unchecked Sendable {
   private var activeGeneration = -1
   private var lastBufferUptime: UInt64 = 0
   private var converter: AVAudioConverter?
-  private var monoFormat: AVAudioFormat?
   private var timelineStartHostTime: UInt64?
   private var framesEmitted: Int64 = 0
-  private var heardFirstAudio = false
+  private var firstAudioUptime: UInt64?
 
   private static let defaultInputAddress = AudioObjectPropertyAddress(
     mSelector: kAudioHardwarePropertyDefaultInputDevice,
@@ -216,7 +221,6 @@ final class MicrophoneCapture: @unchecked Sendable {
     lock.withLock {
       activeGeneration = engine.generation
       converter = nil
-      monoFormat = nil
       lastBufferUptime = DispatchTime.now().uptimeNanoseconds
     }
   }
@@ -346,18 +350,17 @@ final class MicrophoneCapture: @unchecked Sendable {
     guard generation == activeGeneration else { return }
     lastBufferUptime = DispatchTime.now().uptimeNanoseconds
 
-    // Voice processing delivers the processed signal duplicated across every channel, and raw
-    // multi-channel input has a usable mic on channel 0, so take the first channel only.
-    guard let source = firstChannel(of: buffer) else { return }
-
-    if converter == nil || converter?.inputFormat != source.format {
-      converter = AVAudioConverter(from: source.format, to: targetFormat)
+    if converter == nil || converter?.inputFormat != buffer.format {
+      converter = AVAudioConverter(from: buffer.format, to: targetFormat)
+      // Voice processing delivers the processed signal duplicated across every channel, and
+      // raw multi-channel input has a usable mic on channel 0, so take the first channel only.
+      converter?.channelMap = Array(repeating: 0, count: Int(targetFormat.channelCount))
     }
     guard let converter else { return }
 
     let frameCapacity =
       AVAudioFrameCount(
-        ceil(Double(source.frameLength) * targetFormat.sampleRate / source.format.sampleRate)
+        ceil(Double(buffer.frameLength) * targetFormat.sampleRate / buffer.format.sampleRate)
       ) + 32
     guard
       let convertedBuffer = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: frameCapacity)
@@ -365,7 +368,7 @@ final class MicrophoneCapture: @unchecked Sendable {
 
     var error: NSError?
     nonisolated(unsafe) var consumed = false
-    nonisolated(unsafe) let sourceBuffer = source
+    nonisolated(unsafe) let sourceBuffer = buffer
     let status = converter.convert(to: convertedBuffer, error: &error) { _, outStatus in
       if consumed {
         outStatus.pointee = .noDataNow
@@ -386,8 +389,8 @@ final class MicrophoneCapture: @unchecked Sendable {
     let startTime = timelineStartTime(for: time)
     framesEmitted += Int64(convertedBuffer.frameLength)
     inputContinuation.yield(AnalyzerInput(buffer: convertedBuffer, bufferStartTime: startTime))
-    if !heardFirstAudio {
-      heardFirstAudio = true
+    if firstAudioUptime == nil {
+      firstAudioUptime = DispatchTime.now().uptimeNanoseconds
       onFirstAudio?()
     }
   }
@@ -409,42 +412,5 @@ final class MicrophoneCapture: @unchecked Sendable {
 
     framesEmitted = Int64(elapsed * targetFormat.sampleRate)
     return CMTime(value: framesEmitted, timescale: CMTimeScale(targetFormat.sampleRate))
-  }
-
-  /// Returns a mono buffer containing the first channel of `buffer`. Must be called with `lock` held.
-  private func firstChannel(of buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
-    let format = buffer.format
-    if format.channelCount == 1 { return buffer }
-
-    guard format.commonFormat == .pcmFormatFloat32, let channels = buffer.floatChannelData else {
-      // Unusual format; let the converter downmix it.
-      return buffer
-    }
-
-    if monoFormat?.sampleRate != format.sampleRate {
-      monoFormat = AVAudioFormat(
-        commonFormat: .pcmFormatFloat32,
-        sampleRate: format.sampleRate,
-        channels: 1,
-        interleaved: false
-      )
-    }
-    guard let monoFormat,
-      let mono = AVAudioPCMBuffer(pcmFormat: monoFormat, frameCapacity: buffer.frameLength),
-      let destination = mono.floatChannelData?[0]
-    else { return nil }
-
-    let frames = Int(buffer.frameLength)
-    if format.isInterleaved {
-      let stride = Int(format.channelCount)
-      let source = channels[0]
-      for i in 0..<frames {
-        destination[i] = source[i * stride]
-      }
-    } else {
-      destination.update(from: channels[0], count: frames)
-    }
-    mono.frameLength = buffer.frameLength
-    return mono
   }
 }

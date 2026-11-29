@@ -1,7 +1,7 @@
 --- === Zeg ===
 ---
---- Dictation with zeg: a hotkey starts `zeg listen`,
---- and pressing it again stops it, runs `zeg finish`
+--- Dictation with zeg: a hotkey starts `zeg listen --finish`,
+--- and pressing it again stops it
 --- and pastes the text into the window that was focused at the start.
 ---
 --- All the logic is in the zeg binary; this Spoon only runs it.
@@ -21,28 +21,16 @@ obj.license = "MIT - https://opensource.org/licenses/MIT"
 --- If nil, the first dictation looks up `zeg` on the login shell's PATH.
 obj.binary = nil
 
---- Zeg.history
---- Variable
---- The history file, read by the paste-again hotkey after Hammerspoon restarts.
---- Set it to match `history` in zeg's config if that is changed.
-obj.history = os.getenv("HOME") .. "/.local/share/zeg/history.jsonl"
-
--- "idle", "recording", "stopping" (SIGINT sent, waiting for zeg listen
--- to print what it heard) or "finishing" (zeg finish is running).
+-- "idle", "recording" or "stopping" (SIGINT sent, waiting for zeg listen
+-- to finish the dictation and print it).
 local state = "idle"
 local task = nil
 local cancelled = false
 local window = nil
-local app = ""
-local startedAt = 0
-local duration = 0
 -- The last text pasted, for the paste-again hotkey.
 local lastText = nil
 local pill = nil
 local pillTimer = nil
--- Ends zeg listen if it hasn't exited soon after SIGINT.
-local stopTimer = nil
-local stopTimedOut = false
 local escape = nil
 -- What the clipboard held before a paste, until the restore timer puts it back.
 local savedClipboard = nil
@@ -53,7 +41,7 @@ local function trim(s)
 end
 
 local function showError(stderr, fallback)
-  local message = trim(stderr or "")
+  local message = trim(stderr or ""):gsub("^zeg: ", "")
   if message == "" then
     message = fallback
   end
@@ -174,31 +162,6 @@ local function paste(text, refocus)
   end)
 end
 
-local function finish(listenOutput)
-  state = "finishing"
-  local args = { "finish", "--json", "--app", app, "--duration", string.format("%.1f", duration) }
-  task = hs.task.new(obj.binary, function(exitCode, stdout, stderr)
-    state = "idle"
-    task = nil
-    -- On a mistake in the config or a rule file,
-    -- zeg finish still prints the text unchanged, so paste it anyway.
-    if exitCode ~= 0 then
-      showError(stderr, "finish failed with status " .. exitCode)
-    end
-    if stdout ~= "" then
-      paste(stdout, true)
-    end
-  end, args)
-  -- Input given before start is written to stdin, which is then closed;
-  -- a task started without input gets its stdin closed at launch.
-  task:setInput(listenOutput)
-  if not task:start() then
-    state = "idle"
-    task = nil
-    hs.alert.show("zeg: can't run " .. obj.binary, 5)
-  end
-end
-
 -- Ends recording: hides the pill and gives Escape back to other apps.
 local function stopRecording()
   hidePill()
@@ -213,13 +176,11 @@ local function start()
   end
   window = hs.window.focusedWindow()
   local frontmost = hs.application.frontmostApplication()
-  app = (frontmost and frontmost:bundleID()) or ""
-  startedAt = hs.timer.secondsSinceEpoch()
+  local app = (frontmost and frontmost:bundleID()) or ""
   cancelled = false
-  stopTimedOut = false
   state = "recording"
-  -- hs.task reads a pipe only once the task exits, and a long dictation's
-  -- JSON can outgrow the pipe and block zeg listen, while a streaming
+  -- hs.task reads a pipe only once the task exits, and a long dictation
+  -- can outgrow the pipe and block zeg listen, while a streaming
   -- callback can deliver the last output after the task has ended.
   -- So zeg listen writes to a file, created readable by the user alone.
   -- The shell execs zeg, so zeg takes the shell's place as Hammerspoon's
@@ -231,29 +192,33 @@ local function start()
   task = hs.task.new("/bin/sh", function(exitCode, _, stderr)
     stopRecording()
     os.remove(readyPath)
-    if stopTimer ~= nil then
-      stopTimer:stop()
-      stopTimer = nil
-    end
     local file = io.open(output, "r")
     local stdout = file and file:read("a") or ""
     if file then
       file:close()
     end
     os.remove(output)
-    -- Paste unless the dictation was cancelled, failed or heard nothing.
-    if not cancelled and exitCode == 0 and stdout ~= "" then
-      finish(stdout)
-      return
-    end
     state = "idle"
     task = nil
-    if stopTimedOut then
-      hs.alert.show("zeg: listen didn't stop, so the dictation was lost", 5)
-    elseif not cancelled and exitCode ~= 0 then
+    if cancelled then
+      return
+    end
+    if exitCode ~= 0 then
       showError(stderr, "listen failed with status " .. exitCode)
     end
-  end, { "-c", 'exec "$0" listen --json --ready-file "$2" > "$1"', path, output, readyPath })
+    -- On a mistake in a rule file, zeg still prints the text unchanged,
+    -- so paste whatever it printed.
+    if stdout ~= "" then
+      paste(stdout, true)
+    end
+  end, {
+    "-c",
+    'exec "$0" listen --finish --app "$3" --ready-file "$2" > "$1"',
+    path,
+    output,
+    readyPath,
+    app,
+  })
   if not task:start() then
     state = "idle"
     task = nil
@@ -278,47 +243,30 @@ end)
 --- Zeg:toggle()
 --- Method
 --- Starts a dictation, or stops the current one and pastes its text.
---- Does nothing while the previous dictation is being stopped or finished.
+--- Does nothing while the previous dictation is being stopped.
 function obj:toggle()
   if state == "idle" then
     start()
   elseif state == "recording" then
-    -- One SIGINT makes zeg listen print what it heard and exit;
+    -- One SIGINT makes zeg listen finish the dictation and print it;
     -- a second would lose the text, so later presses are ignored.
+    -- zeg exits by itself if finishing hangs, so the Spoon never stays stuck.
     state = "stopping"
-    duration = hs.timer.secondsSinceEpoch() - startedAt
     stopRecording()
     task:interrupt()
-    -- zeg listen normally exits within a second or two of SIGINT;
-    -- if it hangs, end it rather than leave the Spoon stuck.
-    local stopping = task
-    stopTimer = hs.timer.doAfter(10, function()
-      stopTimer = nil
-      if task == stopping and state == "stopping" then
-        stopTimedOut = true
-        task:terminate()
-      end
-    end)
   end
   return self
 end
 
 --- Zeg:pasteAgain()
 --- Method
---- Pastes the last dictation again into the focused window.
---- After Hammerspoon restarts, the last dictation comes from the history file.
+--- Pastes the last dictation since Hammerspoon started again into the focused window.
 function obj:pasteAgain()
-  local text = lastText
-  if text == nil then
-    local line = hs.execute("/usr/bin/tail -n 1 '" .. obj.history:gsub("'", "'\\''") .. "'")
-    local record = line ~= "" and hs.json.decode(line) or nil
-    text = record and record.final
-  end
-  if text == nil or text == "" then
+  if lastText == nil then
     hs.alert.show("zeg: no dictation to paste", 2)
     return self
   end
-  paste(text, false)
+  paste(lastText, false)
   return self
 end
 

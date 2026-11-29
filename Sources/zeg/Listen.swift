@@ -7,9 +7,6 @@ import Foundation
 import Speech
 import ZegCore
 
-/// The pipe the SIGINT handler writes to; a C signal handler can't capture context.
-nonisolated(unsafe) private var stopRequestWriteFD: Int32 = -1
-
 struct Listen: AsyncParsableCommand {
   static let configuration = CommandConfiguration(
     abstract: "Transcribe the microphone until interrupted, then print the text.",
@@ -25,8 +22,17 @@ struct Listen: AsyncParsableCommand {
       transcriptions. It prints nothing if nothing was heard. Anything that ends zeg \
       other than one SIGINT, such as SIGTERM or a second Ctrl-C, loses the text.
 
+      With --finish, nothing is printed until SIGINT either; then zeg applies the \
+      replacement rules, saves the dictation to history and prints the result, as \
+      `zeg listen --json | zeg finish --json` does, recording how long it listened. \
+      If a rule file has a mistake, zeg prints the text unchanged, saves nothing, \
+      and exits with an error.
+
       With --ready-file, zeg creates that file once audio from the microphone \
       reaches the speech engine, so a caller can show when to start speaking.
+
+      If zeg is still running 10 seconds after SIGINT, it exits with an error, \
+      losing the text.
       """
   )
 
@@ -44,6 +50,12 @@ struct Listen: AsyncParsableCommand {
   @Flag(help: "Print the text and how it was heard as JSON for `zeg finish --json`.")
   var json = false
 
+  @Flag(help: "Apply the replacement rules, save to history and print the result.")
+  var finish = false
+
+  @Option(help: "With --finish, the bundle id of the app the text is for, saved in history.")
+  var app: String?
+
   @Option(
     help: ArgumentHelp(
       "Create this file once the microphone's audio is being transcribed.",
@@ -51,6 +63,18 @@ struct Listen: AsyncParsableCommand {
     )
   )
   var readyFile: String?
+
+  /// How long zeg may take to stop after SIGINT before it gives up.
+  private static let stopTimeout = 10
+
+  func validate() throws {
+    if finish, json {
+      throw ValidationError("--finish and --json can't be used together.")
+    }
+    if app != nil, !finish {
+      throw ValidationError("--app needs --finish.")
+    }
+  }
 
   @MainActor
   func run() async throws {
@@ -77,11 +101,13 @@ struct Listen: AsyncParsableCommand {
       try await AssetInventory.reserve(locale: locale)
     }
 
+    // Keep how the text was heard for --json, and for the history record with --finish.
+    let detailed = json || finish
     let transcriber = SpeechTranscriber(
       locale: locale,
       transcriptionOptions: [],
-      reportingOptions: json ? [.alternativeTranscriptions] : [],
-      attributeOptions: json ? [.transcriptionConfidence, .audioTimeRange] : []
+      reportingOptions: detailed ? [.alternativeTranscriptions] : [],
+      attributeOptions: detailed ? [.transcriptionConfidence, .audioTimeRange] : []
     )
     let modules: [any SpeechModule] = [transcriber]
     try await Self.installAssets(for: modules)
@@ -104,7 +130,7 @@ struct Listen: AsyncParsableCommand {
       inputContinuation: inputContinuation,
       onFirstAudio: onFirstAudio
     )
-    let output = Task { [json] in await Self.collectResults(of: transcriber, printing: !json) }
+    let output = Task { await Self.collectResults(of: transcriber, printing: !detailed) }
     try capture.start()
     try await analyzer.start(inputSequence: inputSequence)
 
@@ -114,8 +140,10 @@ struct Listen: AsyncParsableCommand {
 
     // On SIGINT, stop the microphone and let the analyzer finish what it has heard.
     for await _ in stopRequests { break }
-    // A second Ctrl-C kills zeg, in case finishing ever hangs.
+    let stoppedAt = DispatchTime.now().uptimeNanoseconds
+    // A second Ctrl-C kills zeg, in case finishing ever hangs, and so does the timeout.
     signal(SIGINT, SIG_DFL)
+    Self.exitIfStillRunning(after: Self.stopTimeout)
     capture.stop()
     // Print what was heard even if finishing fails, then report the failure.
     var finishError: (any Error)?
@@ -134,14 +162,58 @@ struct Listen: AsyncParsableCommand {
     defer { deadline.cancel() }
     let (builder, resultsError) = await output.value
 
-    if json,
-      let transcript = builder.transcript(
-        engine: HistoryRecord.speechTranscriber, locale: tag, microphones: capture.deviceNames)
-    {
+    let transcript = builder.transcript(
+      engine: HistoryRecord.speechTranscriber, locale: tag, microphones: capture.deviceNames)
+    if json, let transcript {
       // The builder keeps only finite numbers, so encoding can't fail.
       FileHandle.standardOutput.write(Data((try transcript.jsonLine() + "\n").utf8))
     }
+    if finish, let transcript {
+      // Listened from the first audio, the moment the caller showed to start speaking.
+      let duration = capture.firstAudioTime.map { first in
+        (Double(stoppedAt &- first) / 1_000_000).rounded() / 1000
+      }
+      try finishDictation(transcript, config: config, durationSeconds: duration)
+    }
     if let error = finishError ?? resultsError { throw error }
+  }
+
+  /// Applies the rules to `transcript`, saves it to history and prints the result,
+  /// as `zeg finish --json` does.
+  private func finishDictation(
+    _ transcript: Transcript,
+    config: Config,
+    durationSeconds: Double?
+  ) throws {
+    let rules: RuleSet
+    do {
+      rules = try config.loadRules()
+    } catch {
+      // Print the dictation unchanged, so it can still be pasted, then fail.
+      printText(transcript.text.trimmingCharacters(in: .whitespacesAndNewlines))
+      throw error
+    }
+    let result = ZegCore.finish(
+      text: transcript.text,
+      transcript: transcript,
+      rules: rules,
+      historyPath: config.history,
+      app: app,
+      durationSeconds: durationSeconds
+    )
+    for warning in result.warnings {
+      printError("warning: \(warning)")
+    }
+    if let output = result.output { printText(output) }
+  }
+
+  /// Exits with an error if zeg hasn't exited `seconds` from now,
+  /// so a hung engine never leaves its caller waiting.
+  private static func exitIfStillRunning(after seconds: Int) {
+    DispatchQueue.global().asyncAfter(deadline: .now() + .seconds(seconds)) {
+      printError("zeg: listen didn't stop within \(seconds) seconds, so the text was lost")
+      _exit(EXIT_FAILURE)
+    }
   }
 
   /// Creates the ready file off the audio thread, so file I/O never delays audio.
@@ -162,17 +234,17 @@ struct Listen: AsyncParsableCommand {
   ) async -> (TranscriptBuilder, (any Error)?) {
     var builder = TranscriptBuilder()
     let results = transcriber.results.map { result in
-      TranscriptBuilder.EngineResult(
-        runs: result.text.runs.map { run in
-          TranscriptBuilder.Run(
+      Segment(
+        start: result.range.start.seconds,
+        end: result.range.end.seconds,
+        words: result.text.runs.map { run in
+          Word(
             text: String(result.text[run.range].characters),
             confidence: run.transcriptionConfidence,
             start: run.audioTimeRange?.start.seconds,
             end: run.audioTimeRange?.end.seconds
           )
         },
-        start: result.range.start.seconds,
-        end: result.range.end.seconds,
         alternatives: result.alternatives.map { String($0.characters) }
       )
     }
@@ -187,24 +259,13 @@ struct Listen: AsyncParsableCommand {
 
   /// Returns a stream that yields once per SIGINT, replacing the default handler.
   ///
-  /// The handler is installed before this returns and writes to a pipe,
+  /// The signal source is running before this returns,
   /// so a signal that arrives before anyone reads the stream is kept, not lost.
   private static func stopRequests() -> AsyncStream<Void> {
-    var fds: [Int32] = [-1, -1]
-    pipe(&fds)
-    let readFD = fds[0]
-    stopRequestWriteFD = fds[1]
-    signal(SIGINT) { _ in
-      var byte: UInt8 = 1
-      _ = write(stopRequestWriteFD, &byte, 1)
-    }
+    signal(SIGINT, SIG_IGN)
+    let source = DispatchSource.makeSignalSource(signal: SIGINT, queue: .global())
     return AsyncStream { continuation in
-      let source = DispatchSource.makeReadSource(fileDescriptor: readFD, queue: .global())
-      source.setEventHandler {
-        var byte: UInt8 = 0
-        _ = read(readFD, &byte, 1)
-        continuation.yield()
-      }
+      source.setEventHandler { continuation.yield() }
       source.resume()
       continuation.onTermination = { _ in source.cancel() }
     }
@@ -303,4 +364,11 @@ enum ListenError: Error, LocalizedError {
 
 func printError(_ message: String) {
   FileHandle.standardError.write(Data((message + "\n").utf8))
+}
+
+/// Prints `text` with no trailing newline, unless stdout is a terminal.
+func printText(_ text: String) {
+  guard !text.isEmpty else { return }
+  let output = isatty(STDOUT_FILENO) != 0 ? text + "\n" : text
+  FileHandle.standardOutput.write(Data(output.utf8))
 }

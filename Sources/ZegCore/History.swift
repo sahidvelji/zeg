@@ -1,4 +1,5 @@
 import Foundation
+import System
 
 /// One dictation in the history file: a single line of JSON.
 ///
@@ -80,13 +81,6 @@ package struct HistoryRecord: Codable, Equatable, Sendable {
     microphones = transcript?.microphones
     segments = transcript.map { [$0.engine: $0.segments] }
   }
-
-  /// The record as one line of JSON, without the trailing newline.
-  package func jsonLine() throws -> String {
-    let encoder = JSONEncoder()
-    encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-    return String(decoding: try encoder.encode(self), as: UTF8.self)
-  }
 }
 
 /// The software a record was made with, which affects what was heard and how rules applied.
@@ -143,55 +137,32 @@ package struct History: Sendable {
       attributes: [.posixPermissions: 0o700]
     )
 
-    let line = Array((try record.jsonLine() + "\n").utf8)
-    let fd = open(path, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0o600)
-    guard fd >= 0 else { throw HistoryError.cannotOpen(path, errno) }
-    defer { close(fd) }
-    // Keep the file private even if it was created with a looser mode.
-    fchmod(fd, 0o600)
-
-    var status = stat()
-    guard fstat(fd, &status) == 0 else { throw HistoryError.cannotWrite(path, errno) }
+    let line = try record.jsonLine() + "\n"
     do {
-      try writeAll(line, to: fd)
-    } catch {
-      // Never leave half a line for the next record to be glued onto.
-      ftruncate(fd, status.st_size)
-      throw error
-    }
-    // F_FULLFSYNC also flushes the drive's cache; fall back to fsync where unsupported.
-    guard fcntl(fd, F_FULLFSYNC) == 0 || fsync(fd) == 0 else {
-      throw HistoryError.cannotWrite(path, errno)
-    }
-  }
-
-  private func writeAll(_ bytes: [UInt8], to fd: Int32) throws {
-    var offset = 0
-    while offset < bytes.count {
-      let written = bytes.withUnsafeBytes { buffer in
-        write(fd, buffer.baseAddress?.advanced(by: offset), buffer.count - offset)
+      let fd = try FileDescriptor.open(
+        FilePath(path), .writeOnly, options: [.append, .create, .closeOnExec],
+        permissions: .ownerReadWrite)
+      try fd.closeAfter {
+        // Keep the file private even if it was created with a looser mode.
+        fchmod(fd.rawValue, 0o600)
+        _ = try fd.writeAll(line.utf8)
+        // F_FULLFSYNC also flushes the drive's cache; fall back to fsync where unsupported.
+        guard fcntl(fd.rawValue, F_FULLFSYNC) == 0 || fsync(fd.rawValue) == 0 else {
+          throw Errno(rawValue: errno)
+        }
       }
-      if written < 0 {
-        if errno == EINTR { continue }
-        throw HistoryError.cannotWrite(path, errno)
-      }
-      offset += written
+    } catch let error as Errno {
+      throw HistoryError(path: path, error: error)
     }
   }
 }
 
-package enum HistoryError: Error, Equatable, CustomStringConvertible {
-  case cannotOpen(String, Int32)
-  case cannotWrite(String, Int32)
+/// The history file could not be written.
+package struct HistoryError: Error, Equatable, CustomStringConvertible {
+  package let path: String
+  package let error: Errno
 
-  package var description: String {
-    switch self {
-    case .cannotOpen(let path, let code):
-      "cannot open \(path): \(String(cString: strerror(code)))"
-    case .cannotWrite(let path, let code):
-      "cannot write \(path): \(String(cString: strerror(code)))"
-    }
-  }
+  package var description: String { "cannot write \(path): \(error)" }
 }
 
 /// Returns a new UUIDv7 (RFC 9562): a millisecond timestamp followed by random bits,

@@ -60,7 +60,7 @@ struct Finish: AsyncParsableCommand {
         } ?? config.history
     } catch {
       // Print the dictation unchanged, so it can still be pasted, then fail.
-      write(unchangedText(of: input, json: json))
+      printText(unchangedText(of: input, json: json))
       throw error
     }
 
@@ -75,13 +75,7 @@ struct Finish: AsyncParsableCommand {
     for warning in result.warnings {
       printError("warning: \(warning)")
     }
-    if let output = result.output { write(output) }
+    if let output = result.output { printText(output) }
   }
 
-  /// Prints `text` with no trailing newline, unless stdout is a terminal.
-  private func write(_ text: String) {
-    guard !text.isEmpty else { return }
-    let output = isatty(STDOUT_FILENO) != 0 ? text + "\n" : text
-    FileHandle.standardOutput.write(Data(output.utf8))
-  }
 }

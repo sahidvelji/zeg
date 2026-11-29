@@ -53,6 +53,24 @@ package func finish(
     }
     text = transcript?.text ?? input
   }
+  return finish(
+    text: text, transcript: transcript, rules: rules, historyPath: historyPath, app: app,
+    durationSeconds: durationSeconds, platform: platform, date: date)
+}
+
+/// Applies `rules` to `text`, appends a history record that keeps what `transcript` says
+/// about how the text was heard, and returns the text.
+/// A history file that can't be written is a warning, so the text is still returned.
+package func finish(
+  text: String,
+  transcript: Transcript?,
+  rules: RuleSet,
+  historyPath: String,
+  app: String? = nil,
+  durationSeconds: Double? = nil,
+  platform: Platform = .current,
+  date: Date = Date()
+) -> FinishResult {
   let raw = text.trimmingCharacters(in: .whitespacesAndNewlines)
   guard !raw.isEmpty else { return FinishResult(output: nil, warnings: []) }
 
