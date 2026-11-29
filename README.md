@@ -30,6 +30,8 @@ Early development.
 - `zeg listen`: transcribes the microphone until Ctrl-C (SIGINT),
   printing the text on stdout with no trailing newline.
   The first run downloads Apple's speech model for the locale.
+  With `--ready-file <path>`, it creates that file once the microphone's audio
+  reaches the speech engine, so the Spoon can show when to start speaking.
 - `zeg finish`: applies replacement rules to text on stdin,
   appends a record to the history file, then prints the result.
   `zeg listen | zeg finish` is the whole pipeline.
@@ -48,7 +50,7 @@ Early development.
 
 Planned:
 
-- a recording pill, Escape to cancel, clipboard restore and re-paste in the Spoon
+- installing the Spoon with releases
 
 ## Installing
 
@@ -78,7 +80,14 @@ for `zsh`, `bash` or `fish`.
 `Zeg.spoon` runs zeg from a hotkey:
 press it to start recording, and again to stop.
 It pastes the text into the window that was focused when you started,
-by putting it on the clipboard and pressing Cmd-V.
+by putting it on the clipboard and pressing Cmd-V,
+then puts back what the clipboard held:
+text, an image or one copied file, but only the first of several.
+A pill at the top of the screen shows a grey dot while the microphone starts,
+which can take a second,
+then a red dot and the elapsed time once zeg is hearing you:
+start speaking when it turns red.
+Escape cancels: nothing is pasted or saved.
 The microphone permission prompt goes to Hammerspoon,
 and pasting needs Hammerspoon to have Accessibility access;
 quit and reopen Hammerspoon after granting it.
@@ -91,12 +100,21 @@ link it from a checkout of this repository:
 ln -s "$PWD/Zeg.spoon" ~/.hammerspoon/Spoons/Zeg.spoon
 ```
 
-Then load it in `~/.hammerspoon/init.lua` and bind the hotkey:
+Then load it in `~/.hammerspoon/init.lua` and bind the hotkeys:
 
 ```lua
 hs.loadSpoon("Zeg")
-spoon.Zeg:bindHotkeys({ toggle = { { "ctrl", "shift" }, "d" } })
+spoon.Zeg:bindHotkeys({
+  toggle = { { "ctrl", "shift" }, "d" },
+  pasteAgain = { { "ctrl", "shift" }, "v" },
+})
 ```
+
+`pasteAgain` pastes the last dictation again into the focused window,
+for when the first paste went to the wrong place.
+After Hammerspoon restarts, it takes the last dictation from history;
+if `history` is changed in zeg's config,
+set `spoon.Zeg.history` to the same path.
 
 The Spoon finds `zeg` on your login shell's `PATH`;
 set `spoon.Zeg.binary` to its full path to skip the lookup.
