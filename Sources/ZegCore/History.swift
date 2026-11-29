@@ -174,27 +174,12 @@ package struct History: Sendable {
   /// Only the end of the file is read, `chunkSize` bytes at a time,
   /// since records carry word detail and the file is kept forever.
   /// Only `final` is decoded, so a record from another zeg version still reads.
-  /// A newest line longer than `maxRecordLength` bytes is not a record.
+  /// A newest line longer than `maxRecordLength` bytes, counting the blanks after it,
+  /// is not a record.
   package func newestFinal(
     chunkSize: Int = 64 * 1024,
     maxRecordLength: Int = 16 * 1024 * 1024
   ) throws -> String? {
-    guard let line = try lastLine(chunkSize: chunkSize, maxLength: maxRecordLength) else {
-      return nil
-    }
-    struct FinalText: Decodable { let final: String }
-    do {
-      return try JSONDecoder().decode(FinalText.self, from: Data(line)).final
-    } catch {
-      throw HistoryError.malformedRecord(path)
-    }
-  }
-
-  /// The last line that isn't blank, without its line break, or nil if there is none.
-  ///
-  /// Scans backwards for the line's last non-blank byte, then for the line break before it,
-  /// looking at each byte once, and reads the line itself at the end.
-  private func lastLine(chunkSize: Int, maxLength: Int) throws -> [UInt8]? {
     precondition(chunkSize > 0, "chunkSize must be positive")
     let fd = open(path, O_RDONLY | O_CLOEXEC)
     guard fd >= 0 else {
@@ -202,31 +187,80 @@ package struct History: Sendable {
       throw HistoryError.cannotOpen(path, errno)
     }
     defer { close(fd) }
+    let size = lseek(fd, 0, SEEK_END)
+    guard size >= 0 else { throw HistoryError.cannotRead(path, errno) }
 
-    var offset = lseek(fd, 0, SEEK_END)
-    guard offset >= 0 else { throw HistoryError.cannotRead(path, errno) }
+    func line(before end: off_t) throws -> Line? {
+      try lastLine(before: end, in: fd, chunkSize: chunkSize, maxLength: maxRecordLength)
+    }
+    guard let newest = try line(before: size) else { return nil }
+    if let final = Self.decodeFinal(newest.bytes) { return final }
+    // A line with no line break after it was cut short by a crash while it was written,
+    // before zeg printed it, so the record before it is the newest dictation that was.
+    if !newest.isTerminated {
+      guard let previous = try line(before: newest.start) else { return nil }
+      if let final = Self.decodeFinal(previous.bytes) { return final }
+    }
+    throw HistoryError.malformedRecord(path)
+  }
+
+  private static func decodeFinal(_ line: [UInt8]) -> String? {
+    struct FinalText: Decodable { let final: String }
+    return try? JSONDecoder().decode(FinalText.self, from: Data(line)).final
+  }
+
+  /// A line of the history file, without its line break or trailing blanks.
+  private struct Line {
+    var bytes: [UInt8]
+    /// The file offset of its first byte.
+    var start: off_t
+    /// Whether a line break follows it.
+    var isTerminated: Bool
+  }
+
+  /// The last line before offset `end` that isn't blank, or nil if there is none.
+  ///
+  /// Scans backwards for the line's last non-blank byte, then for the line break before it,
+  /// looking at each byte once, and reads the line itself at the end.
+  /// The line and the blanks after it must fit in `maxLength` bytes,
+  /// so a damaged file can't make it read far.
+  private func lastLine(
+    before end: off_t,
+    in fd: Int32,
+    chunkSize: Int,
+    maxLength: Int
+  ) throws -> Line? {
+    var offset = end
     // File offsets just past the line's last non-blank byte, and of its first byte.
     var lineEnd: off_t?
     var lineStart: off_t = 0
+    var isTerminated = false
     search: while offset > 0 {
       let count = Int(min(off_t(chunkSize), offset))
       offset -= off_t(count)
       let chunk = try readBytes(count, at: offset, from: fd)
       for index in chunk.indices.reversed() {
+        let byte = chunk[index]
         if lineEnd == nil {
-          if !Self.isBlank(chunk[index]) { lineEnd = offset + off_t(index) + 1 }
-        } else if chunk[index] == UInt8(ascii: "\n") {
+          if !Self.isBlank(byte) {
+            lineEnd = offset + off_t(index) + 1
+          } else if byte == UInt8(ascii: "\n") {
+            isTerminated = true
+          }
+        } else if byte == UInt8(ascii: "\n") {
           lineStart = offset + off_t(index) + 1
           break search
         }
       }
-      if let lineEnd, lineEnd - offset > maxLength {
-        throw HistoryError.malformedRecord(path)
-      }
+      if end - offset > maxLength { throw HistoryError.malformedRecord(path) }
     }
     guard let lineEnd else { return nil }
-    guard lineEnd - lineStart <= maxLength else { throw HistoryError.malformedRecord(path) }
-    return try readBytes(Int(lineEnd - lineStart), at: lineStart, from: fd)
+    guard end - lineStart <= maxLength else { throw HistoryError.malformedRecord(path) }
+    return Line(
+      bytes: try readBytes(Int(lineEnd - lineStart), at: lineStart, from: fd),
+      start: lineStart,
+      isTerminated: isTerminated
+    )
   }
 
   private static func isBlank(_ byte: UInt8) -> Bool {

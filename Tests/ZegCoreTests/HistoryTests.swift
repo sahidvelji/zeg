@@ -173,11 +173,41 @@ extension HistoryFileTests {
 
   @Test(arguments: [1, 4, 64])
   func rejectsANewestLineLongerThanTheLimit(chunkSize: Int) throws {
+    // The line break after the record counts, so the limit is 23 bytes.
     let history = try history(#"{"final":"old"}"# + "\n" + #"{"final":"0123456789"}"# + "\n")
+    #expect(throws: HistoryError.malformedRecord(history.path)) {
+      try history.newestFinal(chunkSize: chunkSize, maxRecordLength: 22)
+    }
+    #expect(try history.newestFinal(chunkSize: chunkSize, maxRecordLength: 23) == "0123456789")
+  }
+
+  @Test(arguments: [1, 4, 64])
+  func rejectsAnOnlyLineLongerThanTheLimit(chunkSize: Int) throws {
+    let history = try history(#"{"final":"0123456789"}"#)
     #expect(throws: HistoryError.malformedRecord(history.path)) {
       try history.newestFinal(chunkSize: chunkSize, maxRecordLength: 21)
     }
     #expect(try history.newestFinal(chunkSize: chunkSize, maxRecordLength: 22) == "0123456789")
+  }
+
+  @Test(arguments: [1, 4, 64])
+  func rejectsTrailingBlanksBeyondTheLimit(chunkSize: Int) throws {
+    let history = try history(#"{"final":"x"}"# + "\n" + String(repeating: "\n", count: 30))
+    #expect(throws: HistoryError.malformedRecord(history.path)) {
+      try history.newestFinal(chunkSize: chunkSize, maxRecordLength: 20)
+    }
+  }
+
+  /// A crash while appending leaves a line with no line break after it;
+  /// that dictation was never printed, so the one before it is the newest.
+  @Test(arguments: [1, 7, 64])
+  func skipsALineCutShortByACrash(chunkSize: Int) throws {
+    let history = try history(#"{"final":"pasted"}"# + "\n" + #"{"final":"cut sh"#)
+    #expect(try history.newestFinal(chunkSize: chunkSize) == "pasted")
+  }
+
+  @Test func isNilWhenTheOnlyLineWasCutShort() throws {
+    #expect(try history(#"{"final":"cut sh"#).newestFinal() == nil)
   }
 
   @Test func readsOnlyFinalSoOtherFieldsMayChange() throws {

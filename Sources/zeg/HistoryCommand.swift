@@ -31,7 +31,7 @@ struct HistoryCommand: ParsableCommand {
 
   func run() throws {
     let (config, _) = options.load()
-    let path = history.path(config: config)
+    let path = try history.pathToRead(config: config)
     guard let text = try History(path: path).newestFinal() else {
       throw NoDictations(path: path)
     }

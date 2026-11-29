@@ -150,6 +150,9 @@ as Bluetooth headphones often do.
 describes one record.
 `zeg history --last` reads only the end of the file,
 so it stays fast however long the history grows.
+If a crash cut the last record short while it was being saved,
+that dictation was never printed,
+so `--last` prints the one before it.
 A reader should ignore fields it doesn't know,
 since later versions may add fields.
 Until zeg 1.0, a release may also rename or reshape fields,

@@ -170,6 +170,23 @@ EOF
   printf 'A made-up line.' | cmp - out
 }
 
+@test "zeg history --last fails on an invalid --history rather than reading another file" {
+  "$zeg" finish --config config.toml <<<'A made-up line.' >/dev/null
+  run --separate-stderr "$zeg" history --config config.toml --history '~nobody-made-up/h.jsonl' --last
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+  [[ "$stderr" == *"~nobody-made-up"* ]]
+}
+
+@test "zeg finish saves to the config's history when --history is invalid" {
+  run --separate-stderr "$zeg" finish --config config.toml --history '~nobody-made-up/h.jsonl' \
+    <<<'A made-up line.'
+  [ "$status" -eq 0 ]
+  [ "$output" = "A made-up line." ]
+  newest_record_matches '.final == "A made-up line."'
+  [[ "$stderr" == *"warning:"*"using $PWD/history.jsonl"* ]]
+}
+
 @test "zeg history without --last is a usage error" {
   run --separate-stderr "$zeg" history --config config.toml
   [ "$status" -eq 64 ]
