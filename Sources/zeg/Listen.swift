@@ -18,7 +18,7 @@ struct Listen: AsyncParsableCommand {
 
       With --json, nothing is printed until SIGINT; then zeg prints one line of JSON \
       for `zeg finish --json`: the text, the locale and microphones used, whether \
-      voice processing was on, and each segment's words with their confidence and \
+      voice processing was on throughout, and each segment's words with their confidence and \
       timing, plus the engine's alternative transcriptions. It prints nothing if nothing was heard. Anything that ends zeg \
       other than one SIGINT, such as SIGTERM or a second Ctrl-C, loses the text.
 

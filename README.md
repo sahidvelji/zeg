@@ -43,7 +43,7 @@ Early development.
   `zeg listen` hands over each word's confidence and timing,
   the engine's alternative transcriptions,
   the locale and microphones used,
-  and whether voice processing was on,
+  and whether voice processing was on throughout,
   and `zeg finish` keeps them in history.
 - `zeg check`: loads the config and rule files the way `zeg finish` does,
   printing nothing if they load,

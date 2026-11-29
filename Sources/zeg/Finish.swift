@@ -15,8 +15,8 @@ struct Finish: AsyncParsableCommand {
       can't be written, zeg warns on stderr and prints the text.
 
       With --json, stdin is the output of `zeg listen --json`, and the history record \
-      also keeps the locale, microphones, whether voice processing was on, every \
-      word's confidence and timing, and the engine's alternative transcriptions. Input that isn't `zeg listen --json` \
+      also keeps the locale, microphones, whether voice processing was on \
+      throughout, every word's confidence and timing, and the engine's alternative transcriptions. Input that isn't `zeg listen --json` \
       output is an error.
       """
   )
