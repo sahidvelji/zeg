@@ -2,6 +2,7 @@
 # come from the macOS SDK in Xcode or the Command Line Tools.
 # Swift must be at least as new as the Swift that built the installed SDK.
 [tools]
+"aqua:Kampfkarren/selene" = "0.32.0"
 "aqua:bats-core/bats-core" = "1.14.0"
 "aqua:owenlamont/ryl" = "0.30.0"
 betterleaks = "v1.10.1"
@@ -13,6 +14,7 @@ pkl = "0.33.1"
 rumdl = "v0.3.7"
 shellcheck = "0.11.0"
 shfmt = "3.14.1"
+stylua = "2.6.0"
 swift = "6.4.3"
 tombi = "1.11.3"
 typos = "1.52.2"

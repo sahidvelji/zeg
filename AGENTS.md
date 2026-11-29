@@ -2,7 +2,7 @@
 
 On-device dictation for macOS.
 A Swift CLI holds all the logic;
-a thin Hammerspoon Spoon will handle the hotkey, recording pill and paste-back.
+a thin Hammerspoon Spoon handles the hotkey and paste-back.
 See `README.md` for the user-facing side.
 
 Swift and the other tools are pinned in `mise.toml` and `mise.lock`;
@@ -27,6 +27,10 @@ configured by their `#MISE` comments.
 - `Sources/zeg`: the command-line interface and the speech engine.
   CI has no microphone, so check `zeg listen` changes by hand:
   run it, speak a made-up sentence, and stop it with Ctrl-C.
+- `Zeg.spoon`: the Hammerspoon Spoon, kept to running zeg and pasting.
+  Linted with selene and stylua; it has no automated tests,
+  so check changes by hand with Hammerspoon,
+  dictating a made-up sentence into a text editor.
 
 ## Testing
 
