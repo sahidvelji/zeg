@@ -117,7 +117,7 @@ as in "Wait — — next."
 A third column of `regex` makes the first column
 a case-insensitive regular expression, applied after the phrase rules;
 `$1` inserts a capture group, and `\$` a literal `$`.
-Regex columns are used exactly as written, spaces included,
+Regex columns keep their spaces exactly as written,
 and an empty second column deletes only what the regex matched.
 To start a regex with `#`, write `\#`,
 since a line starting with `#` is a comment.
@@ -141,7 +141,8 @@ and only the spoken phrase is replaced:
 the spaces and punctuation around it stay,
 so "Sign off." ends in "The team.",
 and a phrase rule whose snippet starts with `\n`
-leaves a space at the end of the line before it.
+leaves a space at the end of the line before it,
+as one ending in `\n` does at the start of the next line.
 The regex rule takes the spaces before "todo"
 and the period that usually ends a dictation,
 so "Buy milk. Todo laundry." becomes "Buy milk." and "- [ ] laundry"
@@ -151,7 +152,8 @@ Write `\\` for a backslash, so `C:\\new` gives `C:\new`,
 and `\$` for a dollar sign, which only matters in regex rules,
 where `$1` inserts a capture group.
 Any other backslash stays as written in a phrase rule, as in `C:\Users`,
-and makes the next character literal in a regex rule.
+and makes the next character literal in a regex rule,
+where a trailing backslash stays.
 
 ## History
 

@@ -226,6 +226,11 @@ private func rule(_ heard: String, _ meant: String, regex: Bool = false) -> Rule
       ])
   }
 
+  @Test func readsDigitsAfterTheLastGroupAsText() throws {
+    let set = try rules("x(abc)\t$12\tregex")
+    #expect(set.apply(to: "xabc").text == "abc2")
+  }
+
   @Test func keepsAnEscapedDollarSign() throws {
     let set = try rules("five dollars\t\\$5\tregex")
     #expect(set.apply(to: "pay five dollars").text == "pay $5")
@@ -317,13 +322,15 @@ private func rule(_ heard: String, _ meant: String, regex: Bool = false) -> Rule
     (#"\\\n"#, "\\\n"),
     (#"end\"#, #"end\"#),
     (#"end\\"#, #"end\"#),
+    (#"\a$1"#, "aabc"),
+    (##"\#$1"##, "#abc"),
   ])
   func readsBackslashesInARegexRule(meant: String, expected: String) throws {
     let set = try rules("x(abc)\t\(meant)\tregex")
     #expect(set.apply(to: "xabc").text == expected)
   }
 
-  @Test func checksCaptureGroupsAfterReadingEscapes() throws {
+  @Test func rejectsAMissingGroupAfterAnEscapedBackslash() throws {
     #expect(throws: RuleError.self) { try rules(#"(a)\#t\\$2\#tregex"#) }
     #expect(try rules(#"(a)\#t\$2\n\#tregex"#).apply(to: "a").text == "$2\n")
   }

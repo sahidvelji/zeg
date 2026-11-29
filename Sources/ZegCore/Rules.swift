@@ -69,7 +69,7 @@ package struct RuleError: Error, Equatable, CustomStringConvertible {
 ///
 /// Regex rules then run in file order on the result, ignoring case;
 /// `$1` in `meant` inserts the first capture group.
-/// Their columns are used exactly as written, including spaces,
+/// Their columns keep their spaces exactly as written,
 /// and an empty `meant` deletes only what the regex matched.
 /// When two rules have the same `heard`, the later one wins.
 ///
@@ -215,7 +215,7 @@ package struct RuleSet {
       throw fail("invalid regex: \(heard)")
     }
     let template = unescape(meant, isTemplate: true)
-    if let group = highestGroupReference(in: template), group > regex.numberOfCaptureGroups {
+    if let group = missingGroupReference(in: template, groupCount: regex.numberOfCaptureGroups) {
       throw fail(
         "meant uses $\(group), but the regex has \(regex.numberOfCaptureGroups) capture groups;"
           + " write \\$ for a literal $"
@@ -263,27 +263,32 @@ package struct RuleSet {
     return result
   }
 
-  /// Returns the highest `$N` in a replacement template, ignoring escaped `\$`.
-  private static func highestGroupReference(in template: String) -> Int? {
-    var highest: Int?
+  /// Returns the first `$N` in a replacement template that names a missing capture group,
+  /// ignoring escaped `\$`.
+  ///
+  /// Like NSRegularExpression, the first digit is always part of the group number
+  /// and each later digit only while the number names a group,
+  /// so with one group `$12` is group 1 followed by "2".
+  private static func missingGroupReference(in template: String, groupCount: Int) -> Int? {
     var characters = template.makeIterator()
     var pending = characters.next()
     while let character = pending {
       pending = characters.next()
       if character == "\\" {
         pending = characters.next()
-      } else if character == "$" {
-        var digits = ""
-        while let next = pending, next.isASCII, next.isNumber {
-          digits.append(next)
+      } else if character == "$", let first = pending?.wholeNumberValue, pending?.isASCII == true {
+        guard first <= groupCount else { return first }
+        var group = first
+        pending = characters.next()
+        while let next = pending, next.isASCII, let digit = next.wholeNumberValue,
+          group * 10 + digit <= groupCount
+        {
+          group = group * 10 + digit
           pending = characters.next()
-        }
-        if let group = Int(digits) {
-          highest = max(highest ?? group, group)
         }
       }
     }
-    return highest
+    return nil
   }
 
   // MARK: Phrase rules
