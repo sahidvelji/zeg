@@ -187,6 +187,27 @@ EOF
   [[ "$stderr" == *"warning:"*"using $PWD/history.jsonl"* ]]
 }
 
+@test "zeg history --last skips a last record cut short by a crash" {
+  "$zeg" finish --config config.toml <<<'A made-up line.' >/dev/null
+  printf '{"final":"cut sh' >>history.jsonl
+  "$zeg" history --config config.toml --last >out
+  printf 'A made-up line.' | cmp - out
+}
+
+@test "zeg finish starts a new line after a record cut short by a crash" {
+  printf '{"final":"cut sh' >history.jsonl
+  "$zeg" finish --config config.toml <<<'A made-up line.' >/dev/null
+  "$zeg" history --config config.toml --last >out
+  printf 'A made-up line.' | cmp - out
+}
+
+@test "zeg history --last fails on a config problem rather than reading another file" {
+  run --separate-stderr "$zeg" history --config missing.toml --last
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+  [[ "$stderr" == *"missing.toml: no such file"* ]]
+}
+
 @test "zeg history without --last is a usage error" {
   run --separate-stderr "$zeg" history --config config.toml
   [ "$status" -eq 64 ]

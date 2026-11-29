@@ -12,7 +12,9 @@ struct HistoryCommand: ParsableCommand {
       trailing newline (unless stdout is a terminal), so it can be pasted again. \
       Only the end of the history file is read. If the history file is missing or \
       holds no dictations, zeg says so on stderr and exits with status 1, as it does \
-      when the file can't be read or its newest record is malformed.
+      when the file can't be read or its newest record is malformed. So that it never \
+      reads a history file that wasn't meant, a problem in the config or in --history \
+      is an error too; the config isn't read when --history is given.
       """
   )
 
@@ -30,8 +32,7 @@ struct HistoryCommand: ParsableCommand {
   }
 
   func run() throws {
-    let (config, _) = options.load()
-    let path = try history.pathToRead(config: config)
+    let path = try history.pathToRead(configPath: options.config)
     guard let text = try History(path: path).newestFinal() else {
       throw NoDictations(path: path)
     }

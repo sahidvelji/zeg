@@ -147,8 +147,8 @@ package struct History: Sendable {
       attributes: [.posixPermissions: 0o700]
     )
 
-    let line = Array((try record.jsonLine() + "\n").utf8)
-    let fd = open(path, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0o600)
+    var line = Array((try record.jsonLine() + "\n").utf8)
+    let fd = open(path, O_RDWR | O_APPEND | O_CREAT | O_CLOEXEC, 0o600)
     guard fd >= 0 else { throw HistoryError.cannotOpen(path, errno) }
     defer { close(fd) }
     // Keep the file private even if it was created with a looser mode.
@@ -156,6 +156,15 @@ package struct History: Sendable {
 
     var status = stat()
     guard fstat(fd, &status) == 0 else { throw HistoryError.cannotWrite(path, errno) }
+    // A crash can leave a last line with no line break; start a new line
+    // so the record isn't glued onto it.
+    if status.st_size > 0 {
+      var lastByte: UInt8 = 0
+      guard pread(fd, &lastByte, 1, status.st_size - 1) == 1 else {
+        throw HistoryError.cannotRead(path, errno)
+      }
+      if lastByte != UInt8(ascii: "\n") { line.insert(UInt8(ascii: "\n"), at: 0) }
+    }
     do {
       try writeAll(line, to: fd)
     } catch {

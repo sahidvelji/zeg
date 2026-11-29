@@ -206,6 +206,27 @@ extension HistoryFileTests {
     #expect(try history.newestFinal(chunkSize: chunkSize) == "pasted")
   }
 
+  @Test func skipsACutShortLineFollowedOnlyBySpaces() throws {
+    let history = try history(#"{"final":"pasted"}"# + "\n" + #"{"final":"cut sh"# + " \t ")
+    #expect(try history.newestFinal() == "pasted")
+  }
+
+  @Test func rejectsACutShortLineAfterAMalformedRecord() throws {
+    let history = try history("not json\n" + #"{"final":"cut sh"#)
+    #expect(throws: HistoryError.malformedRecord(history.path)) {
+      try history.newestFinal()
+    }
+  }
+
+  @Test func appendsOnANewLineAfterALineCutShort() throws {
+    let history = try history(#"{"final":"pasted"}"# + "\n" + #"{"final":"cut sh"#)
+    try history.append(HistoryRecord(raw: "A made-up line.", rules: try RuleSet(files: [])))
+    #expect(try history.newestFinal() == "A made-up line.")
+    let lines = try String(contentsOfFile: history.path, encoding: .utf8).split(separator: "\n")
+    #expect(lines.count == 3)
+    #expect(lines[1] == #"{"final":"cut sh"#)
+  }
+
   @Test func isNilWhenTheOnlyLineWasCutShort() throws {
     #expect(try history(#"{"final":"cut sh"#).newestFinal() == nil)
   }

@@ -30,6 +30,8 @@ Early development.
   If there is no history file, or it holds no dictations,
   it says so on stderr and exits with status 1,
   as it does when the file can't be read or its newest record is malformed.
+  A problem in the config or in `--history` is an error too,
+  so it never reads a history file that wasn't meant.
 
 Planned:
 
@@ -152,7 +154,8 @@ describes one record.
 so it stays fast however long the history grows.
 If a crash cut the last record short while it was being saved,
 that dictation was never printed,
-so `--last` prints the one before it.
+so `--last` prints the one before it,
+and the next record starts on a new line.
 A reader should ignore fields it doesn't know,
 since later versions may add fields.
 Until zeg 1.0, a release may also rename or reshape fields,
