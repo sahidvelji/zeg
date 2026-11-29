@@ -7,6 +7,7 @@ let testTranscript = Transcript(
   engine: "speechtranscriber",
   locale: "en-CA",
   microphones: ["Made-up Microphone"],
+  voiceProcessing: true,
   text: "Deploy the Fargate service.",
   segments: [
     Segment(
@@ -43,6 +44,7 @@ let testTranscript = Transcript(
       engine: "speechtranscriber",
       locale: "en-US",
       microphones: [],
+      voiceProcessing: false,
       text: "Hi.",
       segments: [Segment(start: 0, end: 1, words: [Word(text: "Hi.")])]
     )
@@ -50,7 +52,8 @@ let testTranscript = Transcript(
       try transcript.jsonLine()
         == """
         {"engine":"speechtranscriber","locale":"en-US","microphones":[],\
-        "segments":[{"end":1,"start":0,"words":[{"text":"Hi."}]}],"text":"Hi."}
+        "segments":[{"end":1,"start":0,"words":[{"text":"Hi."}]}],"text":"Hi.",\
+        "voice_processing":false}
         """
     )
   }
@@ -78,7 +81,8 @@ let testTranscript = Transcript(
           alternatives: [" Fargate.", " far gate."])) == " Fargate.")
     #expect(builder.text == "Deploy Fargate.")
     let transcript = try #require(
-      builder.transcript(engine: "speechtranscriber", locale: "en-CA", microphones: ["Mic"]))
+      builder.transcript(
+        engine: "speechtranscriber", locale: "en-CA", microphones: ["Mic"], voiceProcessing: true))
     #expect(
       transcript.segments == [
         // Words keep the engine's text exactly, so they join to the segment's text.
@@ -106,7 +110,9 @@ let testTranscript = Transcript(
           start: 1, end: 2, words: [Word(text: "  ", confidence: nil, start: nil, end: nil)],
           alternatives: [])) == "")
     #expect(builder.segments.isEmpty)
-    #expect(builder.transcript(engine: "e", locale: "en-CA", microphones: []) == nil)
+    #expect(
+      builder.transcript(engine: "e", locale: "en-CA", microphones: [], voiceProcessing: true)
+        == nil)
   }
 
   @Test func keepsWhitespaceBetweenSegmentsAfterTheFirst() {
@@ -176,7 +182,8 @@ let testTranscript = Transcript(
     #expect(
       builder.segments == [Segment(start: nil, end: 1, words: [Word(text: "Hi.")])])
     // So the transcript always encodes.
-    let transcript = try #require(builder.transcript(engine: "e", locale: "l", microphones: []))
+    let transcript = try #require(
+      builder.transcript(engine: "e", locale: "l", microphones: [], voiceProcessing: true))
     _ = try transcript.jsonLine()
   }
 }

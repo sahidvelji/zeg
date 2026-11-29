@@ -11,18 +11,28 @@ package struct Transcript: Codable, Equatable, Sendable {
   /// The input devices that recorded, in the order used;
   /// more than one when the default input changed while recording.
   package var microphones: [String]
+  /// Whether all the audio the engine heard was voice processed;
+  /// false if any of it wasn't, including when turning voice processing on failed.
+  package var voiceProcessing: Bool
   /// The whole text, as `zeg listen` prints it without `--json`:
   /// the segments' words joined, without the first segment's leading whitespace.
   package var text: String
   /// The finalized segments, in order.
   package var segments: [Segment]
 
+  package enum CodingKeys: String, CodingKey {
+    case engine, locale, microphones, text, segments
+    case voiceProcessing = "voice_processing"
+  }
+
   package init(
-    engine: String, locale: String, microphones: [String], text: String, segments: [Segment]
+    engine: String, locale: String, microphones: [String], voiceProcessing: Bool, text: String,
+    segments: [Segment]
   ) {
     self.engine = engine
     self.locale = locale
     self.microphones = microphones
+    self.voiceProcessing = voiceProcessing
     self.text = text
     self.segments = segments
   }
@@ -132,10 +142,13 @@ package struct TranscriptBuilder: Sendable {
   }
 
   /// The transcript so far, or nil if nothing was heard.
-  package func transcript(engine: String, locale: String, microphones: [String]) -> Transcript? {
+  package func transcript(
+    engine: String, locale: String, microphones: [String], voiceProcessing: Bool
+  ) -> Transcript? {
     guard !text.isEmpty else { return nil }
     return Transcript(
-      engine: engine, locale: locale, microphones: microphones, text: text, segments: segments)
+      engine: engine, locale: locale, microphones: microphones,
+      voiceProcessing: voiceProcessing, text: text, segments: segments)
   }
 }
 

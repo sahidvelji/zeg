@@ -159,7 +159,7 @@ completion_offers_every_subcommand() {
 
 @test "zeg finish --json applies rules to the transcript text" {
   "$zeg" finish --json --config config.toml >out <<'EOF'
-{"engine":"speechtranscriber","locale":"en-CA","microphones":["Made-up Mic"],"segments":[{"end":1.2,"start":0,"words":[{"confidence":0.9,"end":1.2,"start":0,"text":"I use dynamo db."}]}],"text":"I use dynamo db."}
+{"engine":"speechtranscriber","locale":"en-CA","microphones":["Made-up Mic"],"segments":[{"end":1.2,"start":0,"words":[{"confidence":0.9,"end":1.2,"start":0,"text":"I use dynamo db."}]}],"text":"I use dynamo db.","voice_processing":false}
 EOF
   [ "$(cat out)" = "I use DynamoDB." ]
 }
@@ -174,9 +174,9 @@ EOF
 
 @test "zeg finish --json records how the text was heard" {
   "$zeg" finish --json --config config.toml >/dev/null <<'EOF'
-{"engine":"speechtranscriber","locale":"en-CA","microphones":["Made-up Mic"],"segments":[{"end":1.2,"start":0,"words":[{"confidence":0.9,"end":1.2,"start":0,"text":"I use dynamo db."}]}],"text":"I use dynamo db."}
+{"engine":"speechtranscriber","locale":"en-CA","microphones":["Made-up Mic"],"segments":[{"end":1.2,"start":0,"words":[{"confidence":0.9,"end":1.2,"start":0,"text":"I use dynamo db."}]}],"text":"I use dynamo db.","voice_processing":false}
 EOF
-  newest_record_matches '.locale == "en-CA" and .microphones == ["Made-up Mic"]'
+  newest_record_matches '.locale == "en-CA" and .microphones == ["Made-up Mic"] and .voice_processing == false'
   newest_record_matches '.segments.speechtranscriber == [{end: 1.2, start: 0, words: [{confidence: 0.9, end: 1.2, start: 0, text: "I use dynamo db."}]}]'
 }
 
