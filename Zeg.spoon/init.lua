@@ -56,6 +56,11 @@ end
 
 local function paste(text)
   hs.pasteboard.setContents(text)
+  -- Without Accessibility access, macOS drops the keystroke silently.
+  if not hs.accessibilityState() then
+    hs.alert.show("zeg: copied; press Cmd-V, and give Hammerspoon Accessibility access to paste", 5)
+    return
+  end
   local delay = 0
   if window ~= nil and window ~= hs.window.focusedWindow() then
     window:focus()
