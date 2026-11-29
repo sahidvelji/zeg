@@ -1,0 +1,7 @@
+# selene's standard library for Hammerspoon: its `hs` and `spoon` globals.
+name: hammerspoon
+globals:
+  hs:
+    any: true
+  spoon:
+    any: true

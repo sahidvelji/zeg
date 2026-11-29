@@ -27,6 +27,10 @@ steps {
   }
   ["shfmt"] = Builtins.shfmt
 
+  // Lua: the Spoon. selene reads selene.toml, stylua reads .editorconfig.
+  ["selene"] = Builtins.selene
+  ["stylua"] = Builtins.stylua
+
   // Data and docs
   ["tombi"] = Builtins.tombi
   ["tombi-format"] = Builtins.tombi_format

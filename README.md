@@ -42,10 +42,13 @@ Early development.
   printing nothing if they load,
   or the first mistake and exit status 1 if not.
   Run it after editing a rule file.
+- `Zeg.spoon`: a [Hammerspoon](https://www.hammerspoon.org) Spoon
+  whose hotkey starts and stops a dictation and pastes the text
+  (see [Hammerspoon](#hammerspoon)).
 
 Planned:
 
-- a Hammerspoon Spoon with the start and stop hotkey, a recording pill and paste-back
+- a recording pill, Escape to cancel, clipboard restore and re-paste in the Spoon
 
 ## Installing
 
@@ -69,6 +72,34 @@ Releases are built on macOS 26 for Apple silicon and are not notarized.
 
 `zeg --generate-completion-script <shell>` prints a completion script
 for `zsh`, `bash` or `fish`.
+
+## Hammerspoon
+
+`Zeg.spoon` runs zeg from a hotkey:
+press it to start recording, and again to stop.
+It pastes the text into the window that was focused when you started,
+by putting it on the clipboard and pressing Cmd-V.
+The microphone permission prompt goes to Hammerspoon,
+and pasting needs Hammerspoon to have Accessibility access.
+
+Until the Spoon ships with releases,
+link it from a checkout of this repository:
+
+```sh
+ln -s "$PWD/Zeg.spoon" ~/.hammerspoon/Spoons/Zeg.spoon
+```
+
+Then load it in `~/.hammerspoon/init.lua` and bind the hotkey:
+
+```lua
+hs.loadSpoon("Zeg")
+spoon.Zeg:bindHotkeys({ toggle = { { "ctrl", "shift" }, "d" } })
+```
+
+The Spoon finds `zeg` on your login shell's `PATH`;
+set `spoon.Zeg.binary` to its full path to skip the lookup.
+If `zeg finish` reports a mistake in the config or a rule file,
+the Spoon shows it and still pastes the unchanged text.
 
 ## Configuration
 
