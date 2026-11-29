@@ -28,13 +28,14 @@ struct Listen: AsyncParsableCommand {
       If a rule file has a mistake, zeg prints the text unchanged, saves nothing, \
       and exits with an error.
 
-      With the microphone setting, zeg first makes that device the system default \
-      input; if it isn't available, zeg warns and records from the default.
+      With the microphones setting, zeg first makes the first of those devices that \
+      is available the system default input; if none is, zeg warns and records from \
+      the default.
 
       With --ready-file, zeg creates that file once audio from the microphone \
       reaches the speech engine, so a caller can show when to start speaking. The \
-      file holds the name of the microphone recording when it isn't the configured \
-      one, and is empty otherwise.
+      file holds the name of the microphone recording when none of the configured \
+      ones is available, and is empty otherwise.
 
       If zeg hasn't heard everything 10 seconds after SIGINT, even while it is still \
       starting up or downloading the speech model, it exits with an error, losing the text.
@@ -137,12 +138,17 @@ struct Listen: AsyncParsableCommand {
     let (inputSequence, inputContinuation) = AsyncStream.makeStream(of: AnalyzerInput.self)
     var onFirstAudio: (@Sendable () -> Void)?
     // Voice processing records from the system default input, so switch the default
-    // rather than pick a device for the engine. Without the microphone, record anyway.
+    // rather than pick a device for the engine. The first one available wins;
+    // with none available, record anyway.
     var otherMicrophone: String?
-    if let microphone = config.microphone, !MicrophoneCapture.makeDefaultInput(named: microphone) {
+    if !config.microphones.isEmpty,
+      !config.microphones.contains(where: { MicrophoneCapture.makeDefaultInput(named: $0) })
+    {
       let current = MicrophoneCapture.defaultInputName ?? "no microphone"
       otherMicrophone = current
-      printError("warning: \(microphone) isn't available; recording from \(current)")
+      let names = config.microphones.joined(separator: ", ")
+      printError(
+        "warning: none of the microphones \(names) is available; recording from \(current)")
     }
     if let readyFile {
       onFirstAudio = { [otherMicrophone] in

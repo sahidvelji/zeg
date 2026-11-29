@@ -63,7 +63,7 @@ end
 -- Shows the pill grey while zeg listen starts, then red with the time
 -- since the microphone's audio began reaching the speech engine,
 -- which zeg signals by creating the file at readyPath. The file names
--- the microphone recording when it isn't the configured one, and the
+-- the microphone recording when none of the configured ones is, and the
 -- pill widens to warn with that name.
 local function showPill(readyPath)
   local screen = hs.screen.mainScreen():frame()

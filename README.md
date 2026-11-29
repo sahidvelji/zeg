@@ -33,7 +33,7 @@ Early development.
   With `--ready-file <path>`, it creates that file once the microphone's audio
   reaches the speech engine, so the Spoon can show when to start speaking;
   the file names the microphone recording
-  when it isn't the configured one.
+  when none of the configured ones is available.
   With `--finish`, it does what `zeg finish` does once stopped,
   so one process records, applies the rules and saves the dictation.
   If it hasn't heard everything 10 seconds after Ctrl-C,
@@ -94,7 +94,7 @@ A pill at the top of the screen shows a grey dot while the microphone starts,
 which can take a second,
 then a red dot and the elapsed time once zeg is hearing you:
 start speaking when it turns red.
-If the configured `microphone` isn't connected,
+If none of the configured `microphones` is connected,
 the pill also shows a warning with the microphone recording instead
 (see [Configuration](#configuration)).
 Escape cancels: nothing is pasted or saved.
@@ -142,7 +142,7 @@ locale = "en-CA"  # BCP 47 tag; an unsupported locale is an error
 replacements = ["replacements.tsv"]  # rule files, applied in order
 history = "~/.local/share/zeg/history.jsonl"
 voice_processing = true
-# microphone = "Made-up USB Microphone"  # unset: the system default input
+microphones = []  # in order of preference; empty: the system default input
 ```
 
 Relative paths are relative to the config file's directory,
@@ -159,12 +159,22 @@ while a video call is using it.
 Turning it off starts recording about half a second sooner,
 so the first words are less likely to be cut off.
 
-`microphone` names the input device to record from,
-as System Settings shows it under Sound.
-Before recording, `zeg listen` makes it the system default input,
+`microphones` names the input devices to record from, in order of preference,
+as System Settings shows them under Sound:
+
+```toml
+microphones = ["Made-up USB Microphone", "MacBook Air Microphone"]
+```
+
+Before recording, `zeg listen` makes the first one that is connected
+the system default input,
 since voice processing records from the default;
 it stays the default afterwards.
-If it isn't connected, zeg warns and records from the default input,
+So a USB microphone is used when it's plugged in
+and the built-in one otherwise,
+and a device that isn't listed, such as Bluetooth headphones, never is,
+unless none of the listed ones is connected:
+then zeg warns and records from the default input,
 and the Spoon's pill shows the microphone it is using.
 
 A mistake in the config or a rule file,

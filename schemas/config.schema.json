@@ -42,12 +42,19 @@
       "type": "boolean",
       "default": true
     },
-    "microphone": {
-      "description": "The input device zeg listen makes the system default input before recording, by the name System Settings shows. If it isn't available, zeg warns and records from the default input. Unset, zeg records from the default input as it is.",
-      "type": "string",
-      "minLength": 1,
+    "microphones": {
+      "description": "Input devices in order of preference, by the names System Settings shows. Before recording, zeg listen makes the first one that is available the system default input. If none is, zeg warns and records from the default input. Unset or empty, zeg records from the default input as it is.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "default": [],
       "examples": [
-        "Made-up USB Microphone"
+        [
+          "Made-up USB Microphone",
+          "MacBook Air Microphone"
+        ]
       ]
     }
   }
