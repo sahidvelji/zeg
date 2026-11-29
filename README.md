@@ -131,13 +131,21 @@ In the second column, `\n` is a line break and `\t` a tab:
 
 ```tsv
 sign off	Cheers,\nThe team
-todo (\w+)	- [ ] $1\n	regex
+\s*todo (\w+)\.?	\n- [ ] $1	regex
 ```
 
 Saying "Thanks for the help. Sign off" then gives two lines:
 "Thanks for the help. Cheers," and "The team".
-Spaces around the phrase stay,
-and the text is inserted exactly as written, never capitalized.
+The text is inserted exactly as written, never capitalized,
+and only the spoken phrase is replaced:
+the spaces and punctuation around it stay,
+so "Sign off." ends in "The team.",
+and a phrase rule whose snippet starts with `\n`
+leaves a space at the end of the line before it.
+The regex rule takes the spaces before "todo"
+and the period that usually ends a dictation,
+so "Buy milk. Todo laundry." becomes "Buy milk." and "- [ ] laundry"
+on two lines.
 
 Write `\\` for a backslash, so `C:\\new` gives `C:\new`,
 and `\$` for a dollar sign, which only matters in regex rules,

@@ -315,6 +315,8 @@ private func rule(_ heard: String, _ meant: String, regex: Bool = false) -> Rule
     (#"\\$1"#, #"\abc"#),
     (#"\t$1"#, "\tabc"),
     (#"\\\n"#, "\\\n"),
+    (#"end\"#, #"end\"#),
+    (#"end\\"#, #"end\"#),
   ])
   func readsBackslashesInARegexRule(meant: String, expected: String) throws {
     let set = try rules("x(abc)\t\(meant)\tregex")

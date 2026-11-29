@@ -235,20 +235,28 @@ package struct RuleSet {
   ///
   /// For a phrase rule, `\\` and `\$` become `\` and `$`, and any other backslash stays.
   /// A regex rule's template keeps every other escape, `\\` and `\$` included,
-  /// for NSRegularExpression, which reads a backslash as making the next character literal.
+  /// for NSRegularExpression, which reads a backslash as making the next character literal;
+  /// a trailing backslash is escaped so it stays.
   /// Escapes are read left to right, so `\\n` is a backslash followed by `n`.
   private static func unescape(_ meant: String, isTemplate: Bool) -> String {
     var result = ""
     var characters = meant.makeIterator()
     while let character = characters.next() {
-      guard character == "\\", let next = characters.next() else {
+      guard character == "\\" else {
         result.append(character)
         continue
+      }
+      guard let next = characters.next() else {
+        // A template would drop a trailing backslash, so escape it to keep it as written.
+        result += isTemplate ? "\\\\" : "\\"
+        break
       }
       switch next {
       case "n": result.append("\n")
       case "t": result.append("\t")
-      case "\\" where !isTemplate, "$" where !isTemplate: result.append(next)
+      case "\\", "$":
+        // NSRegularExpression reads these escapes itself, giving the same result.
+        if isTemplate { result += [character, next] } else { result.append(next) }
       default: result += [character, next]
       }
     }
