@@ -91,6 +91,12 @@ private func rules(_ contents: String) throws -> RuleSet {
     #expect(set.apply(to: input).text == expected)
   }
 
+  @Test func spansASentenceBreakWhereHeardHasOne() throws {
+    let set = try rules("mr. smith\tMr Smith")
+    #expect(set.apply(to: "Ask Mr. Smith now.").text == "Ask Mr Smith now.")
+    #expect(set.apply(to: "Ask mr smith now.").text == "Ask Mr Smith now.")
+  }
+
   @Test func matchesAtTheStartOfASentence() throws {
     let set = try rules("git hub\tGitHub")
     #expect(set.apply(to: "Done. Git hub is up.").text == "Done. GitHub is up.")
@@ -129,6 +135,20 @@ private func rules(_ contents: String) throws -> RuleSet {
     ("So, um, uh, I think.", "So, I think."),
     ("Um, uh, so.", "So."),
     ("Is it, um?", "Is it?"),
+    ("Done. Um, uh. Next one.", "Done. Next one."),
+    ("Done! Um, uh, um? Okay.", "Done! Okay."),
+    ("Um, um.", ""),
+    ("Um um um.", ""),
+    ("Um... so I think.", "So I think."),
+    ("Done. Um... so I think.", "Done. So I think."),
+    ("So, um\nNext line.", "So\nNext line."),
+    ("So, um\n\nNext line.", "So\n\nNext line."),
+    ("Done. Um.\n\nNext.", "Done.\n\nNext."),
+    ("Done.\n\nUm.\nNext.", "Done.\n\nNext."),
+    ("Done.\nUm.\n", "Done.\n"),
+    ("\"Um,\" she said.", "\"\" She said."),
+    ("I use um.js daily", "I use um.js daily"),
+    ("It was um-hmm fine", "It was um-hmm fine"),
   ])
   func deletesThePhraseAndTidiesAroundIt(input: String, expected: String) throws {
     let set = try rules(
@@ -140,14 +160,14 @@ private func rules(_ contents: String) throws -> RuleSet {
     #expect(set.apply(to: input).text == expected)
   }
 
-  @Test func capitalizesAReplacementThatNowStartsTheSentence() throws {
+  @Test func keepsAReplacementThatNowStartsTheSentenceAsWritten() throws {
     let set = try rules(
       """
       um\t
-      git hub\tgithub
+      iphone\tiPhone
       """
     )
-    #expect(set.apply(to: "Um, git hub is up.").text == "Github is up.")
+    #expect(set.apply(to: "Um, iphone is great.").text == "iPhone is great.")
   }
 
   @Test func recordsDeletions() throws {
@@ -260,7 +280,6 @@ private func rules(_ contents: String) throws -> RuleSet {
     ("a\tb\tc\td", 1, "expected heard<TAB>meant or heard<TAB>meant<TAB>regex"),
     ("\tmeant", 1, "heard is empty"),
     ("\tx\tregex", 1, "heard is empty"),
-    ("git. hub\tGitHub", 1, "heard spans a sentence break, so it can never match"),
     ("...\tdots", 1, "heard has no words"),
     ("a\tb\tglob", 1, "unknown rule type \"glob\"; the third column can only be \"regex\""),
     ("# ok\n(unclosed\tx\tregex", 2, "invalid regex: (unclosed"),

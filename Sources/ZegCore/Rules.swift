@@ -38,9 +38,11 @@ package struct RuleError: Error, Equatable, CustomStringConvertible {
 ///
 /// Phrase rules match whole words, ignoring case and punctuation,
 /// in a single left-to-right pass where the longest phrase starting at a word wins.
-/// A match never spans a sentence break: `.`, `?`, `!` or `…` followed by whitespace.
+/// A match spans a sentence break (`.`, `?`, `!` or `…` followed by whitespace)
+/// only where `heard` has one too, so `mr. smith` matches "Mr. Smith".
 /// Punctuation inside a match is dropped; punctuation around it is kept.
-/// An empty `meant` deletes the phrase and tidies the punctuation and spacing around it.
+/// An empty `meant` deletes the phrase, unless punctuation joins it to another word,
+/// and tidies the punctuation and spacing around it.
 ///
 /// Regex rules then run in file order on the result, ignoring case;
 /// `$1` in `meant` inserts the first capture group.
@@ -50,6 +52,8 @@ package struct RuleError: Error, Equatable, CustomStringConvertible {
 package struct RuleSet {
   private struct PhraseRule {
     let words: [String]
+    /// Whether each word follows a sentence break in `heard`, as in "mr. smith".
+    let allowsBreakBefore: [Bool]
     let meant: String
   }
 
@@ -147,10 +151,13 @@ package struct RuleSet {
       guard !heard.isEmpty else { throw fail("heard is empty") }
       let words = words(in: heard)
       guard !words.isEmpty else { throw fail("heard has no words") }
-      guard !words.dropFirst().contains(where: \.startsSentence) else {
-        throw fail("heard spans a sentence break, so it can never match")
-      }
-      return .phrase(PhraseRule(words: words.map(\.normalized), meant: meant))
+      return .phrase(
+        PhraseRule(
+          words: words.map(\.normalized),
+          allowsBreakBefore: words.map(\.startsSentence),
+          meant: meant
+        )
+      )
     }
 
     // Spaces in a regex rule are significant, so its columns are not trimmed.
@@ -275,16 +282,23 @@ package struct RuleSet {
     let words = Self.words(in: text)
     var result = ""
     var copiedUpTo = text.startIndex
-    // Set when a deletion removed the capitalized first word of a sentence.
+    // Set when a deletion removed the capitalized first word of a sentence,
+    // so the next letter copied from the text is capitalized.
     var capitalizeNext = false
+    // Set while deletions have removed everything since the start of a sentence.
+    var atSentenceStart = false
 
-    func append(_ chunk: some StringProtocol) {
-      guard capitalizeNext, let first = chunk.first else {
-        result += chunk
-        return
+    func copyText(upTo end: String.Index) {
+      var chunk = text[copiedUpTo..<end]
+      copiedUpTo = end
+      if chunk.contains(where: { !$0.isWhitespace }) { atSentenceStart = false }
+      if capitalizeNext, let letter = chunk.firstIndex(where: \.isLetter) {
+        result += chunk[..<letter]
+        result += chunk[letter].uppercased()
+        chunk = chunk[chunk.index(after: letter)...]
+        capitalizeNext = false
       }
-      result += first.uppercased() + chunk.dropFirst()
-      capitalizeNext = false
+      result += chunk
     }
 
     var index = 0
@@ -294,48 +308,85 @@ package struct RuleSet {
         continue
       }
       let first = words[index]
-      let end = index + rule.words.count - 1
-      let span = first.range.lowerBound..<words[end].range.upperBound
-      replacements.append(Replacement(heard: String(text[span]), meant: rule.meant))
-      append(text[copiedUpTo..<span.lowerBound])
-      copiedUpTo = span.upperBound
-      index = end + 1
+      let last = words[index + rule.words.count - 1]
+      let previous = index > 0 ? words[index - 1] : nil
+      let next =
+        words.indices.contains(index + rule.words.count)
+        ? words[index + rule.words.count] : nil
+      let before = text[(previous?.range.upperBound ?? text.startIndex)..<first.range.lowerBound]
+      let after = text[last.range.upperBound..<(next?.range.lowerBound ?? text.endIndex)]
+      let span = first.range.lowerBound..<last.range.upperBound
 
-      guard rule.meant.isEmpty else {
-        append(rule.meant)
+      // Delete only freestanding words: never the "um" in "um.js" or "um-hmm".
+      if rule.meant.isEmpty,
+        (previous != nil && !before.contains(where: \.isWhitespace))
+          || (next != nil && !after.contains(where: \.isWhitespace))
+      {
+        index += 1
         continue
       }
 
-      // Deleting: decide which gap next to the phrase goes with it.
-      let next = words.indices.contains(index) ? words[index] : nil
-      let following = text[span.upperBound..<(next?.range.lowerBound ?? text.endIndex)]
-      let endsSentence = following.contains(where: Self.isSentenceTerminator)
-      if let next, !endsSentence {
+      copyText(upTo: span.lowerBound)
+      replacements.append(Replacement(heard: String(text[span]), meant: rule.meant))
+      copiedUpTo = span.upperBound
+      index += rule.words.count
+
+      guard rule.meant.isEmpty else {
+        // Replacement text is kept exactly as written, never capitalized.
+        result += rule.meant
+        capitalizeNext = false
+        atSentenceStart = false
+        continue
+      }
+
+      let startsSentence = first.startsSentence || atSentenceStart
+      let deletedCapital = text[span].first?.isUppercase == true
+      let closesSentence =
+        next == nil || after.contains(where: \.isNewline) || Self.isSentenceBreak(after)
+      if !closesSentence {
+        // Take the commas and spaces after the phrase:
         // "So, um, I think" → "So, I think"; "Um, so" → "So".
-        copiedUpTo = next.range.lowerBound
-        if first.startsSentence, text[span].first?.isUppercase == true { capitalizeNext = true }
-      } else if first.startsSentence {
-        // The phrase is a whole sentence: "Done. Um. Next" → "Done. Next".
-        copiedUpTo = next?.range.lowerBound ?? text.endIndex
-        while next == nil, result.last?.isWhitespace == true {
-          result.removeLast()
+        copiedUpTo = after.firstIndex { !$0.isWhitespace && $0 != "," } ?? after.endIndex
+        if startsSentence {
+          atSentenceStart = true
+          if deletedCapital { capitalizeNext = true }
         }
+      } else if startsSentence {
+        // The phrase is a whole sentence: "Done. Um. Next" → "Done. Next".
+        // Keep a line break that followed it, unless one precedes it already.
+        let lastVisible = after.lastIndex { !$0.isWhitespace }
+        let trailingSpace = after[(lastVisible.map(after.index(after:)) ?? after.startIndex)...]
+        let precedingSpace = result.reversed().prefix(while: \.isWhitespace)
+        if next == nil
+          || (trailingSpace.contains(where: \.isNewline)
+            && !precedingSpace.contains(where: \.isNewline))
+        {
+          result.removeLast(precedingSpace.count)
+          result += trailingSpace
+        }
+        copiedUpTo = next?.range.lowerBound ?? text.endIndex
+        atSentenceStart = true
+        if deletedCapital { capitalizeNext = true }
       } else {
-        // "I think, um." → "I think."
-        while let last = result.last, last.isWhitespace || last == "," {
+        // Take the comma and spaces before the phrase: "I think, um." → "I think."
+        while let character = result.last,
+          character == "," || (character.isWhitespace && !character.isNewline)
+        {
           result.removeLast()
         }
       }
     }
-    append(text[copiedUpTo...])
+    copyText(upTo: text.endIndex)
     return result
   }
 
   private func longestMatch(in words: [Word], at index: Int) -> PhraseRule? {
     phrases[words[index].normalized]?.first { rule in
       index + rule.words.count <= words.count
-        && zip(rule.words, words[index...]).allSatisfy { $0 == $1.normalized }
-        && !words[index...].prefix(rule.words.count).dropFirst().contains(where: \.startsSentence)
+        && zip(rule.words.indices, words[index...]).allSatisfy { position, word in
+          word.normalized == rule.words[position]
+            && (position == 0 || !word.startsSentence || rule.allowsBreakBefore[position])
+        }
     }
   }
 

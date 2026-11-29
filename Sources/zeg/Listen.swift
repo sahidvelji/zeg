@@ -256,8 +256,6 @@ enum ListenError: Error, LocalizedError {
 
 /// Stops the terminal from echoing `^C` when Ctrl-C is pressed,
 /// and puts the setting back however zeg exits, short of SIGKILL.
-///
-/// A caseless enum is a namespace, like a Go package: it can't be instantiated.
 enum Terminal {
   static func hideControlCharacterEcho() {
     guard isatty(STDIN_FILENO) != 0 else { return }
