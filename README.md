@@ -39,6 +39,11 @@ A release is published automatically for every change merged to `main`
 that adds a feature or fixes a bug.
 Releases are built on macOS 26 for Apple silicon and are not notarized.
 
+### Shell completions
+
+`zeg --generate-completion-script <shell>` prints a completion script
+for `zsh`, `bash` or `fish`.
+
 ## Configuration
 
 zeg reads `~/.config/zeg/config.toml`
