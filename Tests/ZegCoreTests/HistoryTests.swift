@@ -112,6 +112,71 @@ extension HistoryFileTests {
   }
 }
 
+@Suite struct NewestFinalTests {
+  /// Writes `contents` to a new history file and returns it.
+  private func history(_ contents: String) throws -> History {
+    let path = HistoryFileTests().temporaryPath()
+    let directory = (path as NSString).deletingLastPathComponent
+    try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
+    try contents.write(toFile: path, atomically: true, encoding: .utf8)
+    return History(path: path)
+  }
+
+  @Test func readsTheNewestAppendedRecord() throws {
+    let history = History(path: HistoryFileTests().temporaryPath())
+    let rules = try RuleSet(files: [(source: "r.tsv", contents: "dynamo db\tDynamoDB")])
+    try history.append(HistoryRecord(raw: "A first line.", rules: rules))
+    try history.append(HistoryRecord(raw: "I use dynamo db.", rules: rules))
+    #expect(try history.newestFinal() == "I use DynamoDB.")
+  }
+
+  @Test func isNilForAMissingFile() throws {
+    #expect(try History(path: HistoryFileTests().temporaryPath()).newestFinal() == nil)
+  }
+
+  @Test(arguments: ["", "\n", "\n\n  \r\n"])
+  func isNilForAFileWithNoRecords(contents: String) throws {
+    #expect(try history(contents).newestFinal() == nil)
+  }
+
+  @Test func skipsTrailingBlankLines() throws {
+    let history = try history(#"{"final":"old"}"# + "\n" + #"{"final":"new"}"# + "\n\n \r\n")
+    #expect(try history.newestFinal() == "new")
+  }
+
+  @Test func readsAFileWithoutATrailingLineBreak() throws {
+    #expect(try history(#"{"final":"only"}"#).newestFinal() == "only")
+  }
+
+  @Test func keepsLineBreaksAndUnicodeInTheText() throws {
+    let history = try history(#"{"final":"line one\nline two calf\u00e9 \ud83c\udf89"}"# + "\n")
+    #expect(try history.newestFinal() == "line one\nline two calf\u{E9} \u{1F389}")
+  }
+
+  /// Small chunks make the reader cross chunk boundaries within a record,
+  /// within a multi-byte character, and within the blank lines after it.
+  @Test(arguments: [1, 2, 3, 7, 64])
+  func readsAcrossChunkBoundaries(chunkSize: Int) throws {
+    let older = #"{"final":"an older line that is longer than any chunk"}"#
+    let newest = #"{"final":"calf\#u{E9} \#u{1F389} newest","words":[1,2,3]}"#
+    let history = try history(older + "\n" + newest + "\n\n\n")
+    #expect(try history.newestFinal(chunkSize: chunkSize) == "calf\u{E9} \u{1F389} newest")
+  }
+
+  @Test func readsOnlyFinalSoOtherFieldsMayChange() throws {
+    let history = try history(#"{"final":"text","id":7,"something_new":{"a":[1]}}"# + "\n")
+    #expect(try history.newestFinal() == "text")
+  }
+
+  @Test(arguments: [#"{"final":"half a rec"#, #"{"text":"no final"}"#, "not json"])
+  func rejectsAMalformedNewestRecord(line: String) throws {
+    let history = try history(#"{"final":"good"}"# + "\n" + line + "\n")
+    #expect(throws: HistoryError.malformedRecord(history.path)) {
+      try history.newestFinal()
+    }
+  }
+}
+
 @Suite struct UUIDv7Tests {
   @Test func hasVersionSevenAndTheVariantBits() throws {
     let id = makeUUIDv7()

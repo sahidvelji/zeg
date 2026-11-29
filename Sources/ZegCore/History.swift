@@ -169,6 +169,76 @@ package struct History: Sendable {
     }
   }
 
+  /// The newest record's `final` text, or nil if the file is missing or holds no records.
+  ///
+  /// Only the end of the file is read, `chunkSize` bytes at a time,
+  /// since records carry word detail and the file is kept forever.
+  /// Only `final` is decoded, so a record from another zeg version still reads.
+  package func newestFinal(chunkSize: Int = 64 * 1024) throws -> String? {
+    guard let line = try lastLine(chunkSize: chunkSize) else { return nil }
+    struct FinalText: Decodable { let final: String }
+    do {
+      return try JSONDecoder().decode(FinalText.self, from: Data(line)).final
+    } catch {
+      throw HistoryError.malformedRecord(path)
+    }
+  }
+
+  /// The last line that isn't blank, without its line break, or nil if there is none.
+  private func lastLine(chunkSize: Int) throws -> [UInt8]? {
+    precondition(chunkSize > 0, "chunkSize must be positive")
+    let fd = open(path, O_RDONLY | O_CLOEXEC)
+    guard fd >= 0 else {
+      if errno == ENOENT { return nil }
+      throw HistoryError.cannotOpen(path, errno)
+    }
+    defer { close(fd) }
+
+    var offset = lseek(fd, 0, SEEK_END)
+    guard offset >= 0 else { throw HistoryError.cannotRead(path, errno) }
+    // The bytes from `offset` to the end of the last line read so far.
+    var tail: [UInt8] = []
+    while offset > 0 {
+      let count = Int(min(off_t(chunkSize), offset))
+      offset -= off_t(count)
+      tail = try readBytes(count, at: offset, from: fd) + tail
+      guard let lastByte = tail.lastIndex(where: { !Self.isBlank($0) }) else {
+        // Only blank lines so far; the record is further back.
+        tail = []
+        continue
+      }
+      tail.removeSubrange((lastByte + 1)...)
+      if let lineBreak = tail.lastIndex(of: UInt8(ascii: "\n")) {
+        return Array(tail[(lineBreak + 1)...])
+      }
+    }
+    return tail.isEmpty ? nil : tail
+  }
+
+  private static func isBlank(_ byte: UInt8) -> Bool {
+    byte == UInt8(ascii: "\n") || byte == UInt8(ascii: "\r") || byte == UInt8(ascii: " ")
+      || byte == UInt8(ascii: "\t")
+  }
+
+  /// Reads exactly `count` bytes starting at `offset`.
+  private func readBytes(_ count: Int, at offset: off_t, from fd: Int32) throws -> [UInt8] {
+    var bytes = [UInt8](repeating: 0, count: count)
+    var filled = 0
+    while filled < count {
+      let got = bytes.withUnsafeMutableBytes { buffer in
+        pread(fd, buffer.baseAddress?.advanced(by: filled), count - filled, offset + off_t(filled))
+      }
+      if got < 0 {
+        if errno == EINTR { continue }
+        throw HistoryError.cannotRead(path, errno)
+      }
+      // The file shrank while reading; history is append-only, so this is unexpected.
+      guard got > 0 else { throw HistoryError.cannotRead(path, EIO) }
+      filled += got
+    }
+    return bytes
+  }
+
   private func writeAll(_ bytes: [UInt8], to fd: Int32) throws {
     var offset = 0
     while offset < bytes.count {
@@ -187,6 +257,8 @@ package struct History: Sendable {
 package enum HistoryError: Error, Equatable, CustomStringConvertible {
   case cannotOpen(String, Int32)
   case cannotWrite(String, Int32)
+  case cannotRead(String, Int32)
+  case malformedRecord(String)
 
   package var description: String {
     switch self {
@@ -194,6 +266,10 @@ package enum HistoryError: Error, Equatable, CustomStringConvertible {
       "cannot open \(path): \(String(cString: strerror(code)))"
     case .cannotWrite(let path, let code):
       "cannot write \(path): \(String(cString: strerror(code)))"
+    case .cannotRead(let path, let code):
+      "cannot read \(path): \(String(cString: strerror(code)))"
+    case .malformedRecord(let path):
+      "the newest record in \(path) is not a zeg history record"
     }
   }
 }

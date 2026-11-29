@@ -24,6 +24,10 @@ Early development.
   the engine's alternative transcriptions,
   and the locale and microphones used,
   and `zeg finish` keeps them in history.
+- `zeg history --last`: prints the newest dictation's final text,
+  with no trailing newline, so it can be pasted again.
+  If there is no history file, or it holds no dictations,
+  it says so on stderr and exits with status 1.
 
 Planned:
 
@@ -142,6 +146,8 @@ Microphone names can include a person's name,
 as Bluetooth headphones often do.
 [`schemas/history-record.schema.json`](schemas/history-record.schema.json)
 describes one record.
+`zeg history --last` reads only the end of the file,
+so it stays fast however long the history grows.
 A reader should ignore fields it doesn't know,
 since later versions may add fields.
 Until zeg 1.0, a release may also rename or reshape fields,

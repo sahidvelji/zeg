@@ -3,6 +3,8 @@
 # files and completions. `mise run smoke` builds zeg, then runs these.
 # History records are checked with jq, which macOS ships in /usr/bin.
 
+bats_require_minimum_version 1.5.0
+
 setup() {
   zeg="$BATS_TEST_DIRNAME/../.build/release/zeg"
   # Each test gets its own config, rules and history,
@@ -130,6 +132,34 @@ EOF
 EOF
   newest_record_matches '.locale == "en-CA" and .microphones == ["Made-up Mic"]'
   newest_record_matches '.segments.speechtranscriber == [{end: 1.2, start: 0, words: [{confidence: 0.9, end: 1.2, start: 0, text: "I use dynamo db."}]}]'
+}
+
+@test "zeg history --last prints the newest dictation with no trailing newline" {
+  "$zeg" finish --config config.toml <<<'A first made-up line.' >/dev/null
+  "$zeg" finish --config config.toml <<<'I use dynamo db daily.' >/dev/null
+  "$zeg" history --config config.toml --last >out
+  printf 'I use DynamoDB daily.' | cmp - out
+}
+
+@test "zeg history --last fails with a message when there is no history file" {
+  run --separate-stderr "$zeg" history --config config.toml --last
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+  [[ "$stderr" == *"no dictations in $PWD/history.jsonl"* ]]
+}
+
+@test "zeg history --last fails with a message when the history file is empty" {
+  : >history.jsonl
+  run --separate-stderr "$zeg" history --config config.toml --last
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+  [[ "$stderr" == *"no dictations in $PWD/history.jsonl"* ]]
+}
+
+@test "zeg history without --last is a usage error" {
+  run --separate-stderr "$zeg" history --config config.toml
+  [ "$status" -eq 64 ]
+  [[ "$stderr" == *--last* ]]
 }
 
 @test "zsh completion script parses and offers every subcommand" {
