@@ -11,25 +11,29 @@ struct HistoryCommand: ParsableCommand {
       With --last, prints the newest dictation's final text, as pasted, with no \
       trailing newline (unless stdout is a terminal), so it can be pasted again. \
       Only the end of the history file is read. If the history file is missing or \
-      holds no dictations, zeg says so on stderr and exits with status 1.
+      holds no dictations, zeg says so on stderr and exits with status 1, as it does \
+      when the file can't be read or its newest record is malformed.
       """
   )
 
   @OptionGroup var options: ConfigOptions
+
+  @OptionGroup var history: HistoryOption
 
   @Flag(help: "Print the newest dictation's final text.")
   var last = false
 
   func validate() throws {
     guard last else {
-      throw ValidationError("Missing --last; it is the only way to read history so far.")
+      throw ValidationError("zeg history needs --last.")
     }
   }
 
   func run() throws {
     let (config, _) = options.load()
-    guard let text = try History(path: config.history).newestFinal() else {
-      throw NoDictations(path: config.history)
+    let path = history.path(config: config)
+    guard let text = try History(path: path).newestFinal() else {
+      throw NoDictations(path: path)
     }
     var output = text
     if isatty(STDOUT_FILENO) != 0 {

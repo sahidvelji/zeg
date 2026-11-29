@@ -156,6 +156,20 @@ EOF
   [[ "$stderr" == *"no dictations in $PWD/history.jsonl"* ]]
 }
 
+@test "zeg history --last fails with a message when the newest record is malformed" {
+  printf '{"final":"A made-up line."}\n{"final":"torn\n' >history.jsonl
+  run --separate-stderr "$zeg" history --config config.toml --last
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+  [[ "$stderr" == *"is not a zeg history record"* ]]
+}
+
+@test "zeg history --last reads the file given with --history" {
+  "$zeg" finish --config config.toml --history other.jsonl <<<'A made-up line.' >/dev/null
+  "$zeg" history --config config.toml --history other.jsonl --last >out
+  printf 'A made-up line.' | cmp - out
+}
+
 @test "zeg history without --last is a usage error" {
   run --separate-stderr "$zeg" history --config config.toml
   [ "$status" -eq 64 ]

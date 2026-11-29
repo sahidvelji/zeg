@@ -67,12 +67,13 @@ let testPlatform = Platform(zegVersion: "0.3.0", macOSVersion: "26.1.0", macOSBu
   }
 }
 
-@Suite struct HistoryFileTests {
-  fileprivate func temporaryPath() -> String {
-    FileManager.default.temporaryDirectory
-      .appending(path: "zeg-tests-\(UUID().uuidString)/zeg/history.jsonl").path
-  }
+/// A history file path in a new temporary directory.
+private func temporaryPath() -> String {
+  FileManager.default.temporaryDirectory
+    .appending(path: "zeg-tests-\(UUID().uuidString)/zeg/history.jsonl").path
+}
 
+@Suite struct HistoryFileTests {
   @Test func appendsOneLinePerRecordToAPrivateFile() throws {
     let path = temporaryPath()
     let history = History(path: path)
@@ -115,7 +116,7 @@ extension HistoryFileTests {
 @Suite struct NewestFinalTests {
   /// Writes `contents` to a new history file and returns it.
   private func history(_ contents: String) throws -> History {
-    let path = HistoryFileTests().temporaryPath()
+    let path = temporaryPath()
     let directory = (path as NSString).deletingLastPathComponent
     try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
     try contents.write(toFile: path, atomically: true, encoding: .utf8)
@@ -123,7 +124,7 @@ extension HistoryFileTests {
   }
 
   @Test func readsTheNewestAppendedRecord() throws {
-    let history = History(path: HistoryFileTests().temporaryPath())
+    let history = History(path: temporaryPath())
     let rules = try RuleSet(files: [(source: "r.tsv", contents: "dynamo db\tDynamoDB")])
     try history.append(HistoryRecord(raw: "A first line.", rules: rules))
     try history.append(HistoryRecord(raw: "I use dynamo db.", rules: rules))
@@ -131,7 +132,7 @@ extension HistoryFileTests {
   }
 
   @Test func isNilForAMissingFile() throws {
-    #expect(try History(path: HistoryFileTests().temporaryPath()).newestFinal() == nil)
+    #expect(try History(path: temporaryPath()).newestFinal() == nil)
   }
 
   @Test(arguments: ["", "\n", "\n\n  \r\n"])
@@ -161,6 +162,22 @@ extension HistoryFileTests {
     let newest = #"{"final":"calf\#u{E9} \#u{1F389} newest","words":[1,2,3]}"#
     let history = try history(older + "\n" + newest + "\n\n\n")
     #expect(try history.newestFinal(chunkSize: chunkSize) == "calf\u{E9} \u{1F389} newest")
+  }
+
+  @Test func readsARecordWithWindowsLineEndingsOrLeadingSpaces() throws {
+    #expect(
+      try history(#"{"final":"old"}"# + "\r\n" + #"{"final":"new"}"# + "\r\n").newestFinal()
+        == "new")
+    #expect(try history(#"{"final":"old"}"# + "\n  " + #"{"final":"new"}"#).newestFinal() == "new")
+  }
+
+  @Test(arguments: [1, 4, 64])
+  func rejectsANewestLineLongerThanTheLimit(chunkSize: Int) throws {
+    let history = try history(#"{"final":"old"}"# + "\n" + #"{"final":"0123456789"}"# + "\n")
+    #expect(throws: HistoryError.malformedRecord(history.path)) {
+      try history.newestFinal(chunkSize: chunkSize, maxRecordLength: 21)
+    }
+    #expect(try history.newestFinal(chunkSize: chunkSize, maxRecordLength: 22) == "0123456789")
   }
 
   @Test func readsOnlyFinalSoOtherFieldsMayChange() throws {

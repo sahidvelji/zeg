@@ -23,8 +23,7 @@ struct Finish: AsyncParsableCommand {
 
   @OptionGroup var options: ConfigOptions
 
-  @Option(help: ArgumentHelp("The history file, overriding the config.", valueName: "path"))
-  var history: String?
+  @OptionGroup var history: HistoryOption
 
   @Flag(help: "Read the output of `zeg listen --json` instead of plain text.")
   var json = false
@@ -50,17 +49,7 @@ struct Finish: AsyncParsableCommand {
     let input = String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self)
     let (config, configWarnings) = options.load()
 
-    var historyPath = config.history
-    if let history {
-      do {
-        historyPath = try Config.resolve(
-          argument: history,
-          environment: ProcessInfo.processInfo.environment
-        )
-      } catch {
-        printError("warning: \(error); using \(historyPath)")
-      }
-    }
+    let historyPath = history.path(config: config)
 
     let result = ZegCore.finish(
       input: input,

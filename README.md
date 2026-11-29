@@ -24,10 +24,12 @@ Early development.
   the engine's alternative transcriptions,
   and the locale and microphones used,
   and `zeg finish` keeps them in history.
-- `zeg history --last`: prints the newest dictation's final text,
-  with no trailing newline, so it can be pasted again.
+- `zeg history --last`: prints the newest dictation's final text
+  with no trailing newline (unless stdout is a terminal),
+  so it can be pasted again.
   If there is no history file, or it holds no dictations,
-  it says so on stderr and exits with status 1.
+  it says so on stderr and exits with status 1,
+  as it does when the file can't be read or its newest record is malformed.
 
 Planned:
 

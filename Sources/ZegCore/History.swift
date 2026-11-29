@@ -174,8 +174,14 @@ package struct History: Sendable {
   /// Only the end of the file is read, `chunkSize` bytes at a time,
   /// since records carry word detail and the file is kept forever.
   /// Only `final` is decoded, so a record from another zeg version still reads.
-  package func newestFinal(chunkSize: Int = 64 * 1024) throws -> String? {
-    guard let line = try lastLine(chunkSize: chunkSize) else { return nil }
+  /// A newest line longer than `maxRecordLength` bytes is not a record.
+  package func newestFinal(
+    chunkSize: Int = 64 * 1024,
+    maxRecordLength: Int = 16 * 1024 * 1024
+  ) throws -> String? {
+    guard let line = try lastLine(chunkSize: chunkSize, maxLength: maxRecordLength) else {
+      return nil
+    }
     struct FinalText: Decodable { let final: String }
     do {
       return try JSONDecoder().decode(FinalText.self, from: Data(line)).final
@@ -185,7 +191,10 @@ package struct History: Sendable {
   }
 
   /// The last line that isn't blank, without its line break, or nil if there is none.
-  private func lastLine(chunkSize: Int) throws -> [UInt8]? {
+  ///
+  /// Scans backwards for the line's last non-blank byte, then for the line break before it,
+  /// looking at each byte once, and reads the line itself at the end.
+  private func lastLine(chunkSize: Int, maxLength: Int) throws -> [UInt8]? {
     precondition(chunkSize > 0, "chunkSize must be positive")
     let fd = open(path, O_RDONLY | O_CLOEXEC)
     guard fd >= 0 else {
@@ -196,23 +205,28 @@ package struct History: Sendable {
 
     var offset = lseek(fd, 0, SEEK_END)
     guard offset >= 0 else { throw HistoryError.cannotRead(path, errno) }
-    // The bytes from `offset` to the end of the last line read so far.
-    var tail: [UInt8] = []
-    while offset > 0 {
+    // File offsets just past the line's last non-blank byte, and of its first byte.
+    var lineEnd: off_t?
+    var lineStart: off_t = 0
+    search: while offset > 0 {
       let count = Int(min(off_t(chunkSize), offset))
       offset -= off_t(count)
-      tail = try readBytes(count, at: offset, from: fd) + tail
-      guard let lastByte = tail.lastIndex(where: { !Self.isBlank($0) }) else {
-        // Only blank lines so far; the record is further back.
-        tail = []
-        continue
+      let chunk = try readBytes(count, at: offset, from: fd)
+      for index in chunk.indices.reversed() {
+        if lineEnd == nil {
+          if !Self.isBlank(chunk[index]) { lineEnd = offset + off_t(index) + 1 }
+        } else if chunk[index] == UInt8(ascii: "\n") {
+          lineStart = offset + off_t(index) + 1
+          break search
+        }
       }
-      tail.removeSubrange((lastByte + 1)...)
-      if let lineBreak = tail.lastIndex(of: UInt8(ascii: "\n")) {
-        return Array(tail[(lineBreak + 1)...])
+      if let lineEnd, lineEnd - offset > maxLength {
+        throw HistoryError.malformedRecord(path)
       }
     }
-    return tail.isEmpty ? nil : tail
+    guard let lineEnd else { return nil }
+    guard lineEnd - lineStart <= maxLength else { throw HistoryError.malformedRecord(path) }
+    return try readBytes(Int(lineEnd - lineStart), at: lineStart, from: fd)
   }
 
   private static func isBlank(_ byte: UInt8) -> Bool {
@@ -232,8 +246,8 @@ package struct History: Sendable {
         if errno == EINTR { continue }
         throw HistoryError.cannotRead(path, errno)
       }
-      // The file shrank while reading; history is append-only, so this is unexpected.
-      guard got > 0 else { throw HistoryError.cannotRead(path, EIO) }
+      // The file shrank while reading, though history is only ever appended to.
+      guard got > 0 else { throw HistoryError.changedWhileReading(path) }
       filled += got
     }
     return bytes
@@ -259,6 +273,7 @@ package enum HistoryError: Error, Equatable, CustomStringConvertible {
   case cannotWrite(String, Int32)
   case cannotRead(String, Int32)
   case malformedRecord(String)
+  case changedWhileReading(String)
 
   package var description: String {
     switch self {
@@ -270,6 +285,8 @@ package enum HistoryError: Error, Equatable, CustomStringConvertible {
       "cannot read \(path): \(String(cString: strerror(code)))"
     case .malformedRecord(let path):
       "the newest record in \(path) is not a zeg history record"
+    case .changedWhileReading(let path):
+      "\(path) shrank while zeg was reading it"
     }
   }
 }
