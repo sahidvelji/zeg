@@ -53,8 +53,9 @@
       ]
     },
     "duration_s": {
-      "description": "How long the recording lasted, in seconds, when known. zeg 0.2.1 and later never write a negative value, but earlier versions could.",
-      "type": "number"
+      "description": "How long the recording lasted, in seconds, when known.",
+      "type": "number",
+      "minimum": 0
     },
     "replacements": {
       "description": "The replacements made, in order, as [heard, meant] pairs. An empty meant means the phrase was deleted.",

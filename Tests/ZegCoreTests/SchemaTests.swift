@@ -73,9 +73,8 @@ private func properties(_ schema: [String: Any]) throws -> [String: [String: Any
         }
       #expect(properties[field]?["type"] as? String == type, "\(field)")
     }
-    // zeg before 0.2.1 kept negative durations, and records are never rewritten.
-    let duration = try #require(properties["duration_s"])
-    #expect(duration["minimum"] == nil && duration["exclusiveMinimum"] == nil)
+    // finish drops a negative duration and keeps zero.
+    #expect(properties["duration_s"]?["minimum"] as? Int == 0)
   }
 
   @Test func requiresTheFieldsEveryRecordHas() throws {
