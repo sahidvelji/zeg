@@ -5,8 +5,11 @@
 
 setup() {
   zeg="$BATS_TEST_DIRNAME/../.build/release/zeg"
-  # Each test gets its own config, rules and history.
+  # Each test gets its own config, rules and history,
+  # and never reads or writes the real ones.
   cd "$BATS_TEST_TMPDIR" || exit
+  export HOME="$BATS_TEST_TMPDIR"
+  export XDG_CONFIG_HOME="$BATS_TEST_TMPDIR/config" XDG_DATA_HOME="$BATS_TEST_TMPDIR/data"
   printf 'dynamo db\tDynamoDB\n' >rules.tsv
   printf 'replacements = ["rules.tsv"]\nhistory = "history.jsonl"\n' >config.toml
 }
@@ -15,7 +18,7 @@ setup() {
 # and otherwise prints the record so the failure shows it.
 newest_record_matches() {
   local record
-  record="$(tail -n 1 history.jsonl)"
+  record="$(tail --lines=1 history.jsonl)"
   jq --exit-status "$@" <<<"$record" >/dev/null || {
     echo "newest history record: $record"
     return 1
@@ -24,7 +27,9 @@ newest_record_matches() {
 
 # The subcommands that `zeg --help` lists.
 subcommands() {
-  "$zeg" --help | awk '/^SUBCOMMANDS:/ { found = 1; next } found && /^  [a-z]/ { print $1 }'
+  local help
+  help="$("$zeg" --help)"
+  awk '/^SUBCOMMANDS:/ { found = 1; next } found && /^  [a-z]/ { print $1 }' <<<"$help"
 }
 
 # Passes if the completion script for a shell offers every subcommand.
@@ -72,14 +77,14 @@ completion_offers_every_subcommand() {
 
 @test "zeg finish records the rule and file behind each replacement" {
   "$zeg" finish --config config.toml <<<'I use dynamo db daily.' >/dev/null
-  # shellcheck disable=SC2016 # $file and $version are jq variables.
+  # shellcheck disable=SC2016 # $file is a jq variable.
   newest_record_matches --arg file "$PWD/rules.tsv" \
     '.replacements == [{heard: "dynamo db", meant: "DynamoDB", rule: {heard: "dynamo db", meant: "DynamoDB", regex: false, file: $file}}]'
 }
 
 @test "zeg finish records the zeg and macOS versions" {
   "$zeg" finish --config config.toml <<<'A made-up line.' >/dev/null
-  # shellcheck disable=SC2016 # $file and $version are jq variables.
+  # shellcheck disable=SC2016 # $version is a jq variable.
   newest_record_matches --arg version "$("$zeg" --version)" \
     '.zeg_version == $version and (.macos_version | test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))'
 }
@@ -99,10 +104,10 @@ completion_offers_every_subcommand() {
 }
 
 @test "zeg finish records an unknown config key as a warning" {
-  printf 'history = "history.jsonl"\nbogus = 1\n' >config.toml
+  printf 'replacements = ["rules.tsv"]\nhistory = "history.jsonl"\nbogus = 1\n' >config.toml
   run "$zeg" finish --config config.toml <<<'A made-up line.'
   [ "$status" -eq 0 ]
-  newest_record_matches 'any(.warnings[]; contains("using the default instead"))'
+  newest_record_matches 'any(.warnings[]; contains("unknown key \"bogus\"") and endswith("using the default instead"))'
 }
 
 @test "zeg finish records a broken rule file as a warning" {
@@ -124,13 +129,13 @@ EOF
 {"engine":"speechtranscriber","locale":"en-CA","microphones":["Made-up Mic"],"segments":[{"end":1.2,"start":0,"words":[{"confidence":0.9,"end":1.2,"start":0,"text":"I use dynamo db."}]}],"text":"I use dynamo db."}
 EOF
   newest_record_matches '.locale == "en-CA" and .microphones == ["Made-up Mic"]'
-  newest_record_matches '.segments.speechtranscriber[0].words[0] == {confidence: 0.9, end: 1.2, start: 0, text: "I use dynamo db."}'
+  newest_record_matches '.segments.speechtranscriber == [{end: 1.2, start: 0, words: [{confidence: 0.9, end: 1.2, start: 0, text: "I use dynamo db."}]}]'
 }
 
 @test "zsh completion script parses and offers every subcommand" {
   "$zeg" --generate-completion-script zsh >completion.zsh
-  [ "$(head -n 1 completion.zsh)" = "#compdef zeg" ]
-  zsh -n completion.zsh
+  [ "$(head --lines=1 completion.zsh)" = "#compdef zeg" ]
+  zsh --no-exec completion.zsh
   completion_offers_every_subcommand zsh completion.zsh
 }
 

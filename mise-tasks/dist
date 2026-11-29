@@ -27,7 +27,7 @@ swift build --configuration release
 }
 
 # zeg sits at the archive root, where mise's github backend looks for it.
-staging="$(mktemp -d)"
+staging="$(mktemp --directory)"
 cp .build/release/zeg LICENSE README.md "$staging/"
 mkdir -p dist
 archive="dist/zeg-$version-macos-arm64.tar.gz"
