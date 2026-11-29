@@ -123,6 +123,28 @@ To start a regex with `#`, write `\#`,
 since a line starting with `#` is a comment.
 When two rules have the same first column, the later one wins.
 
+### Snippets
+
+A rule can insert longer text, such as a sign-off,
+when you say a trigger phrase.
+In the second column, `\n` is a line break and `\t` a tab:
+
+```tsv
+sign off	Cheers,\nThe team
+todo (\w+)	- [ ] $1\n	regex
+```
+
+Saying "Thanks for the help. Sign off" then gives two lines:
+"Thanks for the help. Cheers," and "The team".
+Spaces around the phrase stay,
+and the text is inserted exactly as written, never capitalized.
+
+Write `\\` for a backslash, so `C:\\new` gives `C:\new`,
+and `\$` for a dollar sign, which only matters in regex rules,
+where `$1` inserts a capture group.
+Any other backslash stays as written in a phrase rule, as in `C:\Users`,
+and makes the next character literal in a regex rule.
+
 ## History
 
 `zeg finish` appends one JSON object per line to the history file,

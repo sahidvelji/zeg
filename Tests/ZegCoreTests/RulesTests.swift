@@ -268,6 +268,65 @@ private func rule(_ heard: String, _ meant: String, regex: Bool = false) -> Rule
   }
 }
 
+@Suite struct EscapeTests {
+  @Test func insertsLineBreaksAndTabsFromAPhraseRule() throws {
+    let set = try rules(#"sign off\#tCheers,\nThe team\t(made up)"#)
+    let result = set.apply(to: "Thanks for the help. Sign off")
+    #expect(result.text == "Thanks for the help. Cheers,\nThe team\t(made up)")
+    #expect(
+      result.replacements == [
+        Replacement(
+          heard: "Sign off", meant: "Cheers,\nThe team\t(made up)",
+          rule: rule("sign off", #"Cheers,\nThe team\t(made up)"#))
+      ])
+  }
+
+  @Test func keepsALineBreakAtTheEndOfAPhraseRule() throws {
+    // Surrounding spaces are trimmed before escapes are read, so `\n` survives.
+    let set = try rules(#"new line\#t\n  "#)
+    #expect(set.apply(to: "one new line two").text == "one \n two")
+  }
+
+  @Test(arguments: [
+    (#"C:\\new"#, #"C:\new"#),
+    (#"a \\\\ b"#, #"a \\ b"#),
+    (#"\\n"#, #"\n"#),
+    (#"costs \$5"#, "costs $5"),
+    ("costs $1", "costs $1"),
+    (#"C:\Users"#, #"C:\Users"#),
+    (#"ends with \"#, #"ends with \"#),
+  ])
+  func readsBackslashesInAPhraseRule(meant: String, expected: String) throws {
+    let set = try rules("say it\t\(meant)")
+    #expect(set.apply(to: "say it").text == expected)
+  }
+
+  @Test func insertsLineBreaksAroundACaptureGroupInARegexRule() throws {
+    let set = try rules(#"todo (\w+)\#t- [ ] $1\n\#tregex"#)
+    let result = set.apply(to: "todo laundry")
+    #expect(result.text == "- [ ] laundry\n")
+    #expect(result.replacements.map(\.meant) == ["- [ ] laundry\n"])
+    #expect(result.replacements.map(\.rule.meant) == [#"- [ ] $1\n"#])
+  }
+
+  @Test(arguments: [
+    (#"\\n"#, #"\n"#),
+    (#"\$1"#, "$1"),
+    (#"\\$1"#, #"\abc"#),
+    (#"\t$1"#, "\tabc"),
+    (#"\\\n"#, "\\\n"),
+  ])
+  func readsBackslashesInARegexRule(meant: String, expected: String) throws {
+    let set = try rules("x(abc)\t\(meant)\tregex")
+    #expect(set.apply(to: "xabc").text == expected)
+  }
+
+  @Test func checksCaptureGroupsAfterReadingEscapes() throws {
+    #expect(throws: RuleError.self) { try rules(#"(a)\#t\\$2\#tregex"#) }
+    #expect(try rules(#"(a)\#t\$2\n\#tregex"#).apply(to: "a").text == "$2\n")
+  }
+}
+
 @Suite struct RuleFileTests {
   @Test func skipsBlankLinesAndComments() throws {
     let set = try rules(
