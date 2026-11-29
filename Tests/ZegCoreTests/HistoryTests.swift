@@ -2,6 +2,9 @@ import Foundation
 import Testing
 import ZegCore
 
+/// A fixed platform, so records don't depend on the machine running the tests.
+let testPlatform = Platform(zegVersion: "0.3.0", macOSVersion: "26.1.0", macOSBuild: "25B78")
+
 @Suite struct HistoryRecordTests {
   @Test func appliesRulesAndRecordsTheReplacements() throws {
     let rules = try RuleSet(files: [(source: "r.tsv", contents: "dynamo db\tDynamoDB")])
@@ -10,6 +13,8 @@ import ZegCore
       rules: rules,
       app: "com.example.editor",
       durationSeconds: 4.5,
+      warnings: ["a made-up warning"],
+      platform: testPlatform,
       date: Date(timeIntervalSince1970: 1_800_000_000),
       timeZone: try #require(TimeZone(secondsFromGMT: -5 * 3600)),
       id: "0190b5d2-0000-7000-8000-000000000000"
@@ -18,9 +23,12 @@ import ZegCore
       try record.jsonLine()
         == """
         {"app":"com.example.editor","duration_s":4.5,"final":"I use DynamoDB daily.",\
-        "id":"0190b5d2-0000-7000-8000-000000000000","outputs":{"speechtranscriber":\
-        "I use dynamo db daily."},"primary":"speechtranscriber","replacements":[["dynamo db",\
-        "DynamoDB"]],"ts":"2027-01-15T03:00:00-05:00"}
+        "id":"0190b5d2-0000-7000-8000-000000000000","macos_build":"25B78",\
+        "macos_version":"26.1.0","outputs":{"speechtranscriber":"I use dynamo db daily."},\
+        "primary":"speechtranscriber","replacements":[{"heard":"dynamo db","meant":"DynamoDB",\
+        "rule":{"file":"r.tsv","heard":"dynamo db","meant":"DynamoDB","regex":false}}],\
+        "ts":"2027-01-15T03:00:00-05:00","warnings":["a made-up warning"],\
+        "zeg_version":"0.3.0"}
         """
     )
   }
@@ -38,12 +46,24 @@ import ZegCore
     #expect(decoded.final == "line one\nline two\u{1} calf\u{E9}")
   }
 
-  @Test func omitsUnknownAppAndDuration() throws {
-    let record = HistoryRecord(raw: "hello", rules: try RuleSet(files: []), id: "x")
+  @Test func omitsUnknownAppDurationAndBuild() throws {
+    var platform = testPlatform
+    platform.macOSBuild = nil
+    let record = HistoryRecord(
+      raw: "hello", rules: try RuleSet(files: []), platform: platform, id: "x")
     let line = try record.jsonLine()
     #expect(!line.contains("\"app\""))
     #expect(!line.contains("duration_s"))
+    #expect(!line.contains("macos_build"))
     #expect(line.contains("\"replacements\":[]"))
+    #expect(line.contains("\"warnings\":[]"))
+  }
+
+  @Test func recordsTheRunningMacOS() throws {
+    let current = Platform.current
+    #expect(current.zegVersion == zegVersion)
+    #expect(current.macOSVersion.wholeMatch(of: /\d+\.\d+\.\d+/) != nil)
+    #expect(current.macOSBuild?.wholeMatch(of: /\d+[A-Z]\d+[a-z]?/) != nil)
   }
 }
 

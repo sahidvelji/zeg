@@ -2,8 +2,8 @@ import Foundation
 
 /// One dictation in the history file: a single line of JSON.
 ///
-/// Records are append-only and never rewritten, so the format must stay compatible:
-/// add fields, but never rename or remove them.
+/// Records are append-only and never rewritten, so once zeg leaves 0.x
+/// the format must stay compatible: add fields, but never rename or remove them.
 package struct HistoryRecord: Codable, Equatable, Sendable {
   /// A UUIDv7, so ids sort by time; corrections refer to records by it.
   package var id: String
@@ -20,13 +20,24 @@ package struct HistoryRecord: Codable, Equatable, Sendable {
   package var app: String?
   /// How long the recording lasted, if known.
   package var durationSeconds: Double?
-  /// The replacements made, as `[heard, meant]` pairs.
-  package var replacements: [[String]]
+  /// The replacements made, in order, each with the rule that made it.
+  package var replacements: [Replacement]
+  /// Problems zeg worked around for this dictation, such as a rule file that failed to load.
+  package var warnings: [String]
+  /// The zeg version that made the record.
+  package var zegVersion: String
+  /// The macOS version, such as `26.1.0`; the speech model changes with it.
+  package var macOSVersion: String
+  /// The macOS build, such as `25B78`, which tells apart updates with the same version.
+  package var macOSBuild: String?
 
   /// The record's JSON field names, which schemas/history-record.schema.json describes.
   package enum CodingKeys: String, CodingKey, CaseIterable {
-    case id, ts, primary, outputs, final, app, replacements
+    case id, ts, primary, outputs, final, app, replacements, warnings
     case durationSeconds = "duration_s"
+    case zegVersion = "zeg_version"
+    case macOSVersion = "macos_version"
+    case macOSBuild = "macos_build"
   }
 
   /// The engine `zeg listen` uses.
@@ -38,6 +49,8 @@ package struct HistoryRecord: Codable, Equatable, Sendable {
     rules: RuleSet,
     app: String? = nil,
     durationSeconds: Double? = nil,
+    warnings: [String] = [],
+    platform: Platform = .current,
     date: Date = Date(),
     timeZone: TimeZone = .current,
     id: String = makeUUIDv7()
@@ -52,7 +65,11 @@ package struct HistoryRecord: Codable, Equatable, Sendable {
     final = result.text
     self.app = app
     self.durationSeconds = durationSeconds
-    replacements = result.replacements.map { [$0.heard, $0.meant] }
+    replacements = result.replacements
+    self.warnings = warnings
+    zegVersion = platform.zegVersion
+    macOSVersion = platform.macOSVersion
+    macOSBuild = platform.macOSBuild
   }
 
   /// The record as one line of JSON, without the trailing newline.
@@ -61,6 +78,39 @@ package struct HistoryRecord: Codable, Equatable, Sendable {
     encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
     return String(decoding: try encoder.encode(self), as: UTF8.self)
   }
+}
+
+/// The software a record was made with, which affects what was heard and how rules applied.
+package struct Platform: Equatable, Sendable {
+  package var zegVersion: String
+  package var macOSVersion: String
+  package var macOSBuild: String?
+
+  package init(zegVersion: String, macOSVersion: String, macOSBuild: String?) {
+    self.zegVersion = zegVersion
+    self.macOSVersion = macOSVersion
+    self.macOSBuild = macOSBuild
+  }
+
+  /// The running zeg and macOS.
+  package static let current: Platform = {
+    let version = ProcessInfo.processInfo.operatingSystemVersion
+    return Platform(
+      zegVersion: ZegCore.zegVersion,
+      macOSVersion: "\(version.majorVersion).\(version.minorVersion).\(version.patchVersion)",
+      macOSBuild: sysctlString("kern.osversion")
+    )
+  }()
+}
+
+/// Reads a string value from sysctl, such as `kern.osversion`, or nil if it can't.
+private func sysctlString(_ name: String) -> String? {
+  var size = 0
+  guard sysctlbyname(name, nil, &size, nil, 0) == 0, size > 0 else { return nil }
+  var buffer = [CChar](repeating: 0, count: size)
+  guard sysctlbyname(name, &buffer, &size, nil, 0) == 0 else { return nil }
+  let value = String(decoding: buffer.prefix { $0 != 0 }.map(UInt8.init), as: UTF8.self)
+  return value.isEmpty ? nil : value
 }
 
 /// The append-only history file.

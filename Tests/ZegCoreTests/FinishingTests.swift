@@ -21,6 +21,12 @@ import ZegCore
     try String(contentsOfFile: path, encoding: .utf8).split(separator: "\n")
   }
 
+  private func onlyRecord(_ path: String) throws -> HistoryRecord {
+    let lines = try historyLines(path)
+    #expect(lines.count == 1)
+    return try JSONDecoder().decode(HistoryRecord.self, from: Data(try #require(lines.first).utf8))
+  }
+
   @Test func appliesRulesSavesTheRecordAndReturnsTheText() throws {
     let (config, history) = try setUp()
     let result = finish(input: "  I use dynamo db.\n", config: config, historyPath: history)
@@ -40,7 +46,44 @@ import ZegCore
     let result = finish(input: "I use dynamo db.", config: config, historyPath: history)
     #expect(result.output == "I use dynamo db.")
     #expect(result.warnings.count == 1)
-    #expect(try historyLines(history).count == 1)
+    #expect(result.warnings.first?.hasSuffix("; applying no replacement rules") == true)
+    // The record says why no rule matched.
+    #expect(try onlyRecord(history).warnings == result.warnings)
+  }
+
+  @Test func recordsConfigWarningsBeforeItsOwn() throws {
+    let (config, history) = try setUp(rules: "no tab here")
+    let result = finish(
+      input: "hello",
+      config: config,
+      configWarnings: ["a made-up config warning"],
+      historyPath: history
+    )
+    // The caller shows config warnings itself, so finish returns only its own.
+    #expect(result.warnings.count == 1)
+    #expect(try onlyRecord(history).warnings == ["a made-up config warning"] + result.warnings)
+  }
+
+  @Test func recordsTheRuleBehindEachReplacementAndThePlatform() throws {
+    let (config, history) = try setUp()
+    _ = finish(
+      input: "I use dynamo db.", config: config, historyPath: history, platform: testPlatform)
+    let record = try onlyRecord(history)
+    #expect(
+      record.replacements.map(\.rule) == [
+        Rule(heard: "dynamo db", meant: "DynamoDB", regex: false, file: config.replacements[0])
+      ])
+    #expect(record.warnings.isEmpty)
+    #expect(record.zegVersion == "0.3.0")
+    #expect(record.macOSVersion == "26.1.0")
+    #expect(record.macOSBuild == "25B78")
+  }
+
+  @Test(arguments: ["", "  "])
+  func dropsAnEmptyApp(app: String) throws {
+    let (config, history) = try setUp()
+    _ = finish(input: "hello", config: config, historyPath: history, app: app)
+    #expect(try onlyRecord(history).app == nil)
   }
 
   @Test func keepsTheTextWhenHistoryCantBeWritten() throws {
@@ -68,7 +111,9 @@ import ZegCore
       result.warnings == [
         "ignoring duration \(shown); it must be a finite number of seconds, zero or more"
       ])
-    #expect(try !historyLines(history)[0].contains("duration_s"))
+    let record = try onlyRecord(history)
+    #expect(record.durationSeconds == nil)
+    #expect(record.warnings == result.warnings)
   }
 
   @Test(arguments: [0.0, -0.0])

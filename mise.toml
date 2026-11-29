@@ -54,11 +54,19 @@ printf 'I use dynamo db daily.\n' |
   { echo "unexpected zeg finish output: $(cat "$tmp/out")"; exit 1; }
 grep --quiet '"final":"I use DynamoDB daily."' "$tmp/history.jsonl" ||
   { echo "zeg finish wrote no history record"; exit 1; }
+grep --quiet "\"rule\":{\"file\":\"$tmp/rules.tsv\",\"heard\":\"dynamo db\"" "$tmp/history.jsonl" ||
+  { echo "zeg finish recorded no rule for the replacement"; exit 1; }
+grep --quiet "\"zeg_version\":\"$(.build/release/zeg --version)\"" "$tmp/history.jsonl" ||
+  { echo "zeg finish recorded no zeg version"; exit 1; }
 # A negative duration, even as a separate argument, is dropped, never the dictation.
 printf 'A made-up second line.\n' |
-  .build/release/zeg finish --config "$tmp/config.toml" --duration -2.5 >/dev/null 2>&1
+  .build/release/zeg finish --config "$tmp/config.toml" --duration -2.5 --app '' >/dev/null 2>&1
 grep --quiet '"final":"A made-up second line."' "$tmp/history.jsonl" ||
   { echo "zeg finish lost a dictation with a negative duration"; exit 1; }
+tail -n 1 "$tmp/history.jsonl" | grep --quiet '"warnings":\["ignoring duration -2.5' ||
+  { echo "zeg finish did not record the duration warning"; exit 1; }
+! tail -n 1 "$tmp/history.jsonl" | grep --quiet '"app"' ||
+  { echo "zeg finish recorded an empty app"; exit 1; }
 
 # Each shell's completion script generates and offers every subcommand
 # that zeg --help lists.
