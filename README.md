@@ -61,7 +61,7 @@ version (\d+) point (\d+)	v$1.$2	regex
 Phrase rules match whole words, ignoring case and punctuation,
 and the longest phrase wins.
 A phrase matches across a sentence break
-(`.`, `?`, `!` or `…` followed by a space)
+(a line break, or `.`, `?`, `!` or `…` followed by a space)
 only where its first column has one too,
 so `git hub` leaves "I use git. Hub is down" alone,
 while `mr. smith` still matches "Mr. Smith".
@@ -69,7 +69,7 @@ An empty second column deletes the phrase
 along with the comma and space that go with it,
 so "So, you know, it works" becomes "So, it works",
 and a sentence that started with the phrase starts with a capital again.
-A phrase joined to another word by punctuation, as in `um.js`, is never deleted.
+A phrase that touches other text, as in `um.js` or `(um)`, is never deleted.
 
 A third column of `regex` makes the first column
 a case-insensitive regular expression, applied after the phrase rules;

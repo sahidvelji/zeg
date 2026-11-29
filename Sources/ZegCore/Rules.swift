@@ -38,11 +38,11 @@ package struct RuleError: Error, Equatable, CustomStringConvertible {
 ///
 /// Phrase rules match whole words, ignoring case and punctuation,
 /// in a single left-to-right pass where the longest phrase starting at a word wins.
-/// A match spans a sentence break (`.`, `?`, `!` or `…` followed by whitespace)
+/// A match spans a sentence break (a line break, or `.`, `?`, `!` or `…` followed by whitespace)
 /// only where `heard` has one too, so `mr. smith` matches "Mr. Smith".
 /// Punctuation inside a match is dropped; punctuation around it is kept.
-/// An empty `meant` deletes the phrase, unless punctuation joins it to another word,
-/// and tidies the punctuation and spacing around it.
+/// An empty `meant` deletes the phrase and tidies the punctuation and spacing around it,
+/// unless it touches other text, as in "um.js" or "(um)".
 ///
 /// Regex rules then run in file order on the result, ignoring case;
 /// `$1` in `meant` inserts the first capture group.
@@ -267,10 +267,11 @@ package struct RuleSet {
     return range.isEmpty ? nil : range
   }
 
-  /// Whether the text between two words ends a sentence, as in "done. Next".
+  /// Whether the text between two words ends a sentence or line, as in "done. Next".
   /// A terminator without whitespace, as in "node.js", is not a break.
   private static func isSentenceBreak(_ gap: Substring) -> Bool {
-    gap.contains(where: isSentenceTerminator) && gap.contains(where: \.isWhitespace)
+    gap.contains(where: \.isNewline)
+      || (gap.contains(where: isSentenceTerminator) && gap.contains(where: \.isWhitespace))
   }
 
   private static func isSentenceTerminator(_ character: Character) -> Bool {
@@ -283,7 +284,7 @@ package struct RuleSet {
     var result = ""
     var copiedUpTo = text.startIndex
     // Set when a deletion removed the capitalized first word of a sentence,
-    // so the next letter copied from the text is capitalized.
+    // so the word copied next is capitalized if it is a lowercase word.
     var capitalizeNext = false
     // Set while deletions have removed everything since the start of a sentence.
     var atSentenceStart = false
@@ -292,11 +293,15 @@ package struct RuleSet {
       var chunk = text[copiedUpTo..<end]
       copiedUpTo = end
       if chunk.contains(where: { !$0.isWhitespace }) { atSentenceStart = false }
-      if capitalizeNext, let letter = chunk.firstIndex(where: \.isLetter) {
-        result += chunk[..<letter]
-        result += chunk[letter].uppercased()
-        chunk = chunk[chunk.index(after: letter)...]
+      if capitalizeNext, let start = chunk.firstIndex(where: { !$0.isWhitespace }) {
         capitalizeNext = false
+        // Leave "3pm", "eBay" and emoji as they are.
+        let word = chunk[start...].prefix(while: \.isLetter)
+        if !word.isEmpty, !word.contains(where: \.isUppercase) {
+          result += chunk[..<start]
+          result += chunk[start].uppercased()
+          chunk = chunk[chunk.index(after: start)...]
+        }
       }
       result += chunk
     }
@@ -317,11 +322,13 @@ package struct RuleSet {
       let after = text[last.range.upperBound..<(next?.range.lowerBound ?? text.endIndex)]
       let span = first.range.lowerBound..<last.range.upperBound
 
-      // Delete only freestanding words: never the "um" in "um.js" or "um-hmm".
-      if rule.meant.isEmpty,
-        (previous != nil && !before.contains(where: \.isWhitespace))
-          || (next != nil && !after.contains(where: \.isWhitespace))
-      {
+      // Delete only freestanding words: never the "um" in "um.js", "um-hmm" or "(um)".
+      // Only sentence punctuation may follow directly, as in "um," or "um.".
+      let touchesTextBefore = before.last.map { !$0.isWhitespace } ?? false
+      let touchesTextAfter =
+        after.first.map { !$0.isWhitespace && !",.?!\u{2026}".contains($0) } ?? false
+        || (next != nil && !after.contains(where: \.isWhitespace))
+      if rule.meant.isEmpty, touchesTextBefore || touchesTextAfter {
         index += 1
         continue
       }
@@ -341,8 +348,7 @@ package struct RuleSet {
 
       let startsSentence = first.startsSentence || atSentenceStart
       let deletedCapital = text[span].first?.isUppercase == true
-      let closesSentence =
-        next == nil || after.contains(where: \.isNewline) || Self.isSentenceBreak(after)
+      let closesSentence = next == nil || Self.isSentenceBreak(after)
       if !closesSentence {
         // Take the commas and spaces after the phrase:
         // "So, um, I think" → "So, I think"; "Um, so" → "So".
@@ -357,7 +363,10 @@ package struct RuleSet {
         let lastVisible = after.lastIndex { !$0.isWhitespace }
         let trailingSpace = after[(lastVisible.map(after.index(after:)) ?? after.startIndex)...]
         let precedingSpace = result.reversed().prefix(while: \.isWhitespace)
-        if next == nil
+        if precedingSpace.count == result.count {
+          // Nothing but space precedes it, so nothing should.
+          result = ""
+        } else if next == nil
           || (trailingSpace.contains(where: \.isNewline)
             && !precedingSpace.contains(where: \.isNewline))
         {
