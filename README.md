@@ -80,7 +80,9 @@ press it to start recording, and again to stop.
 It pastes the text into the window that was focused when you started,
 by putting it on the clipboard and pressing Cmd-V.
 The microphone permission prompt goes to Hammerspoon,
-and pasting needs Hammerspoon to have Accessibility access.
+and pasting needs Hammerspoon to have Accessibility access;
+quit and reopen Hammerspoon after granting it.
+Without it, the Spoon leaves the text on the clipboard and says so.
 
 Until the Spoon ships with releases,
 link it from a checkout of this repository:
