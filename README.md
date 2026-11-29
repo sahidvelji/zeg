@@ -11,7 +11,7 @@ It may change without notice, and no support is promised.
 
 ## Status
 
-Early development; nothing is released yet.
+Early development.
 
 - `zeg listen`: transcribes the microphone until Ctrl-C (SIGINT),
   printing the text on stdout with no trailing newline.
@@ -24,6 +24,18 @@ Planned:
 
 - `zeg history`: browse past dictations
 - `zeg doctor`: check the microphone, speech model, permissions and config
+
+## Installing
+
+With [mise](https://mise.jdx.dev),
+from the [GitHub releases](https://github.com/sahidvelji/zeg/releases):
+
+```sh
+mise use --global github:sahidvelji/zeg
+```
+
+mise checks the archive against its GitHub build attestation.
+Releases are built on macOS 26 for Apple silicon and are not notarized.
 
 ## Configuration
 

@@ -54,3 +54,35 @@ printf 'I use dynamo db daily.\n' |
 grep --quiet '"final":"I use DynamoDB daily."' "$tmp/history.jsonl" ||
   { echo "zeg finish wrote no history record"; exit 1; }
 '''
+
+[tasks.dist]
+description = "Build the release archive for a version into dist/"
+usage = 'arg "<version>" help="The version to stamp, without a leading v, such as 0.1.0 or 0.2.0-rc.1"'
+shell = "bash -c"
+run = '''
+set -o errexit -o nounset -o pipefail
+version="${usage_version}"
+number='(0|[1-9][0-9]*)'
+[[ "$version" =~ ^$number\.$number\.$number(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ ]] ||
+  { echo "not a semantic version without build metadata: $version" >&2; exit 1; }
+
+# Stamp the version for this build only; the committed value stays the dev version.
+version_file=Sources/ZegCore/Version.swift
+[ ! -e "$version_file.orig" ] ||
+  { echo "$version_file.orig exists from an interrupted run; restore it first" >&2; exit 1; }
+cp "$version_file" "$version_file.orig"
+trap 'mv "$version_file.orig" "$version_file"' EXIT
+sed -i '' "s/^package let zegVersion = .*/package let zegVersion = \"$version\"/" "$version_file"
+swift build --configuration release
+[ "$(.build/release/zeg --version)" = "$version" ] ||
+  { echo "zeg --version does not print $version" >&2; exit 1; }
+
+# zeg sits at the archive root, where mise's github backend looks for it.
+staging="$(mktemp -d)"
+cp .build/release/zeg LICENSE README.md "$staging/"
+mkdir -p dist
+archive="dist/zeg-$version-macos-arm64.tar.gz"
+tar --create --gzip --file "$archive" --directory "$staging" zeg LICENSE README.md
+rm -rf "$staging"
+echo "$archive"
+'''
