@@ -19,10 +19,9 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 15
     permissions:
-      # Create the release, and attest the archive so mise can verify it.
-      contents: write
-      id-token: write
-      attestations: write
+      contents: write # create the release
+      id-token: write # OIDC token to sign the attestation, which mise verifies
+      attestations: write # store the attestation
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -55,4 +54,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
           ARCHIVE: ${{ steps.dist.outputs.archive }}
-        run: gh release create "$TAG" "$ARCHIVE" --verify-tag --generate-notes
+        # A version with a suffix, such as 0.2.0-rc.1, is a prerelease,
+        # which mise skips when installing the latest version.
+        run: |
+          flags=(--verify-tag --generate-notes)
+          if [[ "$TAG" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$TAG" "$ARCHIVE" "${flags[@]}"
