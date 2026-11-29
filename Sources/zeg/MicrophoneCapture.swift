@@ -32,11 +32,13 @@ final class MicrophoneCapture: @unchecked Sendable {
   init(
     targetFormat: AVAudioFormat,
     voiceProcessing: Bool,
-    inputContinuation: AsyncStream<AnalyzerInput>.Continuation
+    inputContinuation: AsyncStream<AnalyzerInput>.Continuation,
+    onFirstAudio: (@Sendable () -> Void)? = nil
   ) throws {
     self.targetFormat = targetFormat
     self.voiceProcessing = voiceProcessing
     self.inputContinuation = inputContinuation
+    self.onFirstAudio = onFirstAudio
     try queue.sync {
       active = try makeEngine(voiceProcessing: voiceProcessing)
     }
@@ -52,6 +54,8 @@ final class MicrophoneCapture: @unchecked Sendable {
   /// Whether engines enable voice processing.
   let voiceProcessing: Bool
   let inputContinuation: AsyncStream<AnalyzerInput>.Continuation
+  /// Called once, on the audio thread, when the first audio reaches the analyzer.
+  let onFirstAudio: (@Sendable () -> Void)?
 
   /// The names of the input devices captured from, in the order used.
   var deviceNames: [String] {
@@ -117,6 +121,7 @@ final class MicrophoneCapture: @unchecked Sendable {
   private var monoFormat: AVAudioFormat?
   private var timelineStartHostTime: UInt64?
   private var framesEmitted: Int64 = 0
+  private var heardFirstAudio = false
 
   private static let defaultInputAddress = AudioObjectPropertyAddress(
     mSelector: kAudioHardwarePropertyDefaultInputDevice,
@@ -381,6 +386,10 @@ final class MicrophoneCapture: @unchecked Sendable {
     let startTime = timelineStartTime(for: time)
     framesEmitted += Int64(convertedBuffer.frameLength)
     inputContinuation.yield(AnalyzerInput(buffer: convertedBuffer, bufferStartTime: startTime))
+    if !heardFirstAudio {
+      heardFirstAudio = true
+      onFirstAudio?()
+    }
   }
 
   /// Keeps the analyzer timeline aligned with wall-clock time across interruptions, so

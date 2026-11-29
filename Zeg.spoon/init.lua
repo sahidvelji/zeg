@@ -40,6 +40,9 @@ local duration = 0
 local lastText = nil
 local pill = nil
 local pillTimer = nil
+-- Ends zeg listen if it hasn't exited soon after SIGINT.
+local stopTimer = nil
+local stopTimedOut = false
 local escape = nil
 -- What the clipboard held before a paste, until the restore timer puts it back.
 local savedClipboard = nil
@@ -69,7 +72,10 @@ local function binary()
   return obj.binary
 end
 
-local function showPill()
+-- Shows the pill grey while zeg listen starts, then red with the time
+-- since the microphone's audio began reaching the speech engine,
+-- which zeg signals by creating the file at readyPath.
+local function showPill(readyPath)
   local screen = hs.screen.mainScreen():frame()
   local width, height = 96, 32
   pill = hs.canvas.new({
@@ -88,21 +94,31 @@ local function showPill()
   }, {
     type = "circle",
     action = "fill",
-    fillColor = { red = 1, green = 0.23, blue = 0.19 },
+    fillColor = { white = 0.6 },
     center = { x = height / 2, y = height / 2 },
     radius = 5,
   }, {
     type = "text",
-    text = "0:00",
+    text = "…",
     textColor = { white = 1 },
     textFont = "Menlo",
     textSize = 15,
     frame = { x = height - 4, y = 6, w = width - height, h = height - 12 },
   })
   pill:show()
-  pillTimer = hs.timer.doEvery(1, function()
-    local seconds = math.floor(hs.timer.secondsSinceEpoch() - startedAt)
-    pill[3].text = string.format("%d:%02d", math.floor(seconds / 60), seconds % 60)
+  pillTimer = hs.timer.doEvery(0.05, function()
+    if hs.fs.attributes(readyPath) == nil then
+      return
+    end
+    os.remove(readyPath)
+    pillTimer:stop()
+    local readyAt = hs.timer.secondsSinceEpoch()
+    pill[2].fillColor = { red = 1, green = 0.23, blue = 0.19 }
+    pill[3].text = "0:00"
+    pillTimer = hs.timer.doEvery(1, function()
+      local seconds = math.floor(hs.timer.secondsSinceEpoch() - readyAt)
+      pill[3].text = string.format("%d:%02d", math.floor(seconds / 60), seconds % 60)
+    end)
   end)
 end
 
@@ -200,15 +216,25 @@ local function start()
   app = (frontmost and frontmost:bundleID()) or ""
   startedAt = hs.timer.secondsSinceEpoch()
   cancelled = false
+  stopTimedOut = false
   state = "recording"
   -- hs.task reads a pipe only once the task exits, and a long dictation's
   -- JSON can outgrow the pipe and block zeg listen, while a streaming
   -- callback can deliver the last output after the task has ended.
-  -- So zeg listen writes to a file, created readable by the user alone,
-  -- and the shell execs it so that SIGINT reaches zeg itself.
+  -- So zeg listen writes to a file, created readable by the user alone.
+  -- The shell execs zeg, so zeg takes the shell's place as Hammerspoon's
+  -- child: SIGINT reaches zeg itself, and zeg exits if Hammerspoon does.
+  -- Reloading Hammerspoon's config garbage-collects the task, which sends
+  -- it SIGTERM, so the microphone never stays on.
   local output = os.tmpname()
+  local readyPath = output .. ".ready"
   task = hs.task.new("/bin/sh", function(exitCode, _, stderr)
     stopRecording()
+    os.remove(readyPath)
+    if stopTimer ~= nil then
+      stopTimer:stop()
+      stopTimer = nil
+    end
     local file = io.open(output, "r")
     local stdout = file and file:read("a") or ""
     if file then
@@ -222,10 +248,12 @@ local function start()
     end
     state = "idle"
     task = nil
-    if not cancelled and exitCode ~= 0 then
+    if stopTimedOut then
+      hs.alert.show("zeg: listen didn't stop, so the dictation was lost", 5)
+    elseif not cancelled and exitCode ~= 0 then
       showError(stderr, "listen failed with status " .. exitCode)
     end
-  end, { "-c", 'exec "$0" listen --json > "$1"', path, output })
+  end, { "-c", 'exec "$0" listen --json --ready-file "$2" > "$1"', path, output, readyPath })
   if not task:start() then
     state = "idle"
     task = nil
@@ -233,7 +261,7 @@ local function start()
     hs.alert.show("zeg: can't run " .. path, 5)
     return
   end
-  showPill()
+  showPill(readyPath)
   escape:enable()
 end
 
@@ -261,6 +289,16 @@ function obj:toggle()
     duration = hs.timer.secondsSinceEpoch() - startedAt
     stopRecording()
     task:interrupt()
+    -- zeg listen normally exits within a second or two of SIGINT;
+    -- if it hangs, end it rather than leave the Spoon stuck.
+    local stopping = task
+    stopTimer = hs.timer.doAfter(10, function()
+      stopTimer = nil
+      if task == stopping and state == "stopping" then
+        stopTimedOut = true
+        task:terminate()
+      end
+    end)
   end
   return self
 end

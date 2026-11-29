@@ -24,6 +24,9 @@ struct Listen: AsyncParsableCommand {
       segment's words with their confidence and timing, plus the engine's alternative \
       transcriptions. It prints nothing if nothing was heard. Anything that ends zeg \
       other than one SIGINT, such as SIGTERM or a second Ctrl-C, loses the text.
+
+      With --ready-file, zeg creates that file once audio from the microphone \
+      reaches the speech engine, so a caller can show when to start speaking.
       """
   )
 
@@ -40,6 +43,14 @@ struct Listen: AsyncParsableCommand {
 
   @Flag(help: "Print the text and how it was heard as JSON for `zeg finish --json`.")
   var json = false
+
+  @Option(
+    help: ArgumentHelp(
+      "Create this file once the microphone's audio is being transcribed.",
+      valueName: "path"
+    )
+  )
+  var readyFile: String?
 
   @MainActor
   func run() async throws {
@@ -83,10 +94,15 @@ struct Listen: AsyncParsableCommand {
 
     let analyzer = SpeechAnalyzer(modules: modules)
     let (inputSequence, inputContinuation) = AsyncStream.makeStream(of: AnalyzerInput.self)
+    var onFirstAudio: (@Sendable () -> Void)?
+    if let readyFile {
+      onFirstAudio = { Self.createReadyFile(at: readyFile) }
+    }
     let capture = try MicrophoneCapture(
       targetFormat: targetFormat,
       voiceProcessing: config.voiceProcessing,
-      inputContinuation: inputContinuation
+      inputContinuation: inputContinuation,
+      onFirstAudio: onFirstAudio
     )
     let output = Task { [json] in await Self.collectResults(of: transcriber, printing: !json) }
     try capture.start()
@@ -126,6 +142,15 @@ struct Listen: AsyncParsableCommand {
       FileHandle.standardOutput.write(Data((try transcript.jsonLine() + "\n").utf8))
     }
     if let error = finishError ?? resultsError { throw error }
+  }
+
+  /// Creates the ready file off the audio thread, so file I/O never delays audio.
+  private static func createReadyFile(at path: String) {
+    DispatchQueue.global().async {
+      if !FileManager.default.createFile(atPath: path, contents: nil) {
+        printError("zeg: can't create the ready file \(path)")
+      }
+    }
   }
 
   /// Collects each finalized result as it arrives, printing its text if `printing`,

@@ -30,6 +30,8 @@ Early development.
 - `zeg listen`: transcribes the microphone until Ctrl-C (SIGINT),
   printing the text on stdout with no trailing newline.
   The first run downloads Apple's speech model for the locale.
+  With `--ready-file <path>`, it creates that file once the microphone's audio
+  reaches the speech engine, so the Spoon can show when to start speaking.
 - `zeg finish`: applies replacement rules to text on stdin,
   appends a record to the history file, then prints the result.
   `zeg listen | zeg finish` is the whole pipeline.
@@ -81,8 +83,11 @@ It pastes the text into the window that was focused when you started,
 by putting it on the clipboard and pressing Cmd-V,
 then puts back what the clipboard held:
 text, an image or one copied file, but only the first of several.
-While recording, a pill at the top of the screen shows the elapsed time,
-and Escape cancels: nothing is pasted or saved.
+A pill at the top of the screen shows a grey dot while the microphone starts,
+which can take a second,
+then a red dot and the elapsed time once zeg is hearing you:
+start speaking when it turns red.
+Escape cancels: nothing is pasted or saved.
 The microphone permission prompt goes to Hammerspoon,
 and pasting needs Hammerspoon to have Accessibility access;
 quit and reopen Hammerspoon after granting it.
