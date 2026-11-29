@@ -216,30 +216,36 @@ struct Listen: AsyncParsableCommand {
   }
 
   /// Downloads the speech model if it isn't installed, showing progress on a terminal.
+  ///
+  /// A request comes back even when the model is installed, and then finishes in
+  /// milliseconds, so progress appears only once a download has run for a moment.
   private static func installAssets(for modules: [any SpeechModule]) async throws {
     guard let request = try await AssetInventory.assetInstallationRequest(supporting: modules)
     else { return }
-    let showProgress = isatty(STDERR_FILENO) != 0
     let progress = request.progress
-    let reporter = Task.detached {
-      while showProgress, !Task.isCancelled, !progress.isFinished {
+    // Returns whether it printed a progress line.
+    let reporter = Task.detached { () -> Bool in
+      guard isatty(STDERR_FILENO) != 0 else { return false }
+      try? await Task.sleep(for: .milliseconds(500))
+      var printed = false
+      while !Task.isCancelled, !progress.isFinished {
         let percent = Int(progress.fractionCompleted * 100)
         FileHandle.standardError.write(Data("\rDownloading speech model… \(percent)%".utf8))
+        printed = true
         try? await Task.sleep(for: .milliseconds(200))
       }
+      return printed
     }
     do {
       try await request.downloadAndInstall()
     } catch {
-      // End the progress line so the error starts on a line of its own.
       reporter.cancel()
-      await reporter.value
-      if showProgress { printError("") }
+      // End the progress line so the error starts on a line of its own.
+      if await reporter.value { printError("") }
       throw error
     }
     reporter.cancel()
-    await reporter.value
-    if showProgress {
+    if await reporter.value {
       printError("\rDownloading speech model… done")
     }
   }
