@@ -21,14 +21,26 @@ obj.license = "MIT - https://opensource.org/licenses/MIT"
 --- If nil, the first dictation looks up `zeg` on the login shell's PATH.
 obj.binary = nil
 
+--- Zeg.history
+--- Variable
+--- The history file, read by the paste-again hotkey after Hammerspoon restarts.
+--- Set it to match `history` in zeg's config if that is changed.
+obj.history = os.getenv("HOME") .. "/.local/share/zeg/history.jsonl"
+
 -- "idle", "recording", "stopping" (SIGINT sent, waiting for zeg listen
 -- to print what it heard) or "finishing" (zeg finish is running).
 local state = "idle"
 local task = nil
+local cancelled = false
 local window = nil
 local app = ""
 local startedAt = 0
 local duration = 0
+-- The last text pasted, for the paste-again hotkey.
+local lastText = nil
+local pill = nil
+local pillTimer = nil
+local escape = nil
 
 local function trim(s)
   return (s:gsub("^%s+", ""):gsub("%s+$", ""))
@@ -54,7 +66,60 @@ local function binary()
   return obj.binary
 end
 
-local function paste(text)
+local function showPill()
+  local screen = hs.screen.mainScreen():frame()
+  local width, height = 96, 32
+  pill = hs.canvas.new({
+    x = screen.x + (screen.w - width) / 2,
+    y = screen.y + 8,
+    w = width,
+    h = height,
+  })
+  pill:level(hs.canvas.windowLevels.overlay)
+  pill:behavior({ "canJoinAllSpaces", "stationary" })
+  pill:appendElements({
+    type = "rectangle",
+    action = "fill",
+    fillColor = { white = 0, alpha = 0.75 },
+    roundedRectRadii = { xRadius = height / 2, yRadius = height / 2 },
+  }, {
+    type = "circle",
+    action = "fill",
+    fillColor = { red = 1, green = 0.23, blue = 0.19 },
+    center = { x = height / 2, y = height / 2 },
+    radius = 5,
+  }, {
+    type = "text",
+    text = "0:00",
+    textColor = { white = 1 },
+    textFont = "Menlo",
+    textSize = 15,
+    frame = { x = height - 4, y = 6, w = width - height, h = height - 12 },
+  })
+  pill:show()
+  pillTimer = hs.timer.doEvery(1, function()
+    local seconds = math.floor(hs.timer.secondsSinceEpoch() - startedAt)
+    pill[3].text = string.format("%d:%02d", math.floor(seconds / 60), seconds % 60)
+  end)
+end
+
+local function hidePill()
+  if pillTimer ~= nil then
+    pillTimer:stop()
+    pillTimer = nil
+  end
+  if pill ~= nil then
+    pill:delete()
+    pill = nil
+  end
+end
+
+-- Pastes text with the clipboard and Cmd-V, then puts back what the
+-- clipboard held. With refocus, it first focuses the window that was
+-- focused when the dictation started.
+local function paste(text, refocus)
+  lastText = text
+  local saved = hs.pasteboard.readAllData()
   hs.pasteboard.setContents(text)
   -- Without Accessibility access, macOS drops the keystroke silently.
   if not hs.accessibilityState() then
@@ -62,13 +127,21 @@ local function paste(text)
     return
   end
   local delay = 0
-  if window ~= nil and window ~= hs.window.focusedWindow() then
+  if refocus and window ~= nil and window ~= hs.window.focusedWindow() then
     window:focus()
     -- Give the window time to take focus before the keystroke.
     delay = 0.1
   end
   hs.timer.doAfter(delay, function()
     hs.eventtap.keyStroke({ "cmd" }, "v")
+    local pasted = hs.pasteboard.changeCount()
+    -- Apps read the clipboard after the keystroke arrives, so wait before
+    -- restoring it, and leave it alone if something else has copied since.
+    hs.timer.doAfter(0.5, function()
+      if hs.pasteboard.changeCount() == pasted then
+        hs.pasteboard.writeAllData(saved)
+      end
+    end)
   end)
 end
 
@@ -84,7 +157,7 @@ local function finish(listenOutput)
       showError(stderr, "finish failed with status " .. exitCode)
     end
     if stdout ~= "" then
-      paste(stdout)
+      paste(stdout, true)
     end
   end, args)
   -- Input given before start is written to stdin, which is then closed;
@@ -97,6 +170,12 @@ local function finish(listenOutput)
   end
 end
 
+-- Ends recording: hides the pill and gives Escape back to other apps.
+local function stopRecording()
+  hidePill()
+  escape:disable()
+end
+
 local function start()
   local path = binary()
   if path == nil then
@@ -107,6 +186,7 @@ local function start()
   local frontmost = hs.application.frontmostApplication()
   app = (frontmost and frontmost:bundleID()) or ""
   startedAt = hs.timer.secondsSinceEpoch()
+  cancelled = false
   state = "recording"
   -- hs.task reads a pipe only once the task exits, and a long dictation's
   -- JSON can outgrow the pipe and block zeg listen, while a streaming
@@ -115,30 +195,44 @@ local function start()
   -- and the shell execs it so that SIGINT reaches zeg itself.
   local output = os.tmpname()
   task = hs.task.new("/bin/sh", function(exitCode, _, stderr)
+    stopRecording()
     local file = io.open(output, "r")
     local stdout = file and file:read("a") or ""
     if file then
       file:close()
     end
     os.remove(output)
-    if exitCode ~= 0 then
-      state = "idle"
-      task = nil
-      showError(stderr, "listen failed with status " .. exitCode)
-    elseif stdout == "" then
-      -- Nothing was heard.
-      state = "idle"
-      task = nil
-    else
+    -- Paste unless the dictation was cancelled, failed or heard nothing.
+    if not cancelled and exitCode == 0 and stdout ~= "" then
       finish(stdout)
+      return
+    end
+    state = "idle"
+    task = nil
+    if not cancelled and exitCode ~= 0 then
+      showError(stderr, "listen failed with status " .. exitCode)
     end
   end, { "-c", 'exec "$0" listen --json > "$1"', path, output })
   if not task:start() then
     state = "idle"
     task = nil
+    os.remove(output)
     hs.alert.show("zeg: can't run " .. path, 5)
+    return
   end
+  showPill()
+  escape:enable()
 end
+
+-- Escape while recording: SIGTERM ends zeg listen at once, losing the
+-- text, so nothing is pasted or saved.
+escape = hs.hotkey.new({}, "escape", function()
+  if state == "recording" then
+    cancelled = true
+    stopRecording()
+    task:terminate()
+  end
+end)
 
 --- Zeg:toggle()
 --- Method
@@ -152,8 +246,28 @@ function obj:toggle()
     -- a second would lose the text, so later presses are ignored.
     state = "stopping"
     duration = hs.timer.secondsSinceEpoch() - startedAt
+    stopRecording()
     task:interrupt()
   end
+  return self
+end
+
+--- Zeg:pasteAgain()
+--- Method
+--- Pastes the last dictation again into the focused window.
+--- After Hammerspoon restarts, the last dictation comes from the history file.
+function obj:pasteAgain()
+  local text = lastText
+  if text == nil then
+    local line = hs.execute("/usr/bin/tail -n 1 '" .. obj.history:gsub("'", "'\\''") .. "'")
+    local record = line ~= "" and hs.json.decode(line) or nil
+    text = record and record.final
+  end
+  if text == nil or text == "" then
+    hs.alert.show("zeg: no dictation to paste", 2)
+    return self
+  end
+  paste(text, false)
   return self
 end
 
@@ -162,12 +276,18 @@ end
 --- Binds hotkeys for Zeg.
 ---
 --- Parameters:
----  * mapping - A table with the key `toggle`, which starts and stops a dictation,
----    such as `{ toggle = { { "ctrl", "shift" }, "d" } }`
+---  * mapping - A table with these keys, each optional:
+---    * `toggle`: starts and stops a dictation
+---    * `pasteAgain`: pastes the last dictation again
+---
+---    For example, `{ toggle = { { "ctrl", "shift" }, "d" }, pasteAgain = { { "ctrl", "shift" }, "v" } }`.
 function obj:bindHotkeys(mapping)
   hs.spoons.bindHotkeysToSpec({
     toggle = function()
       self:toggle()
+    end,
+    pasteAgain = function()
+      self:pasteAgain()
     end,
   }, mapping)
   return self

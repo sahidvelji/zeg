@@ -2,7 +2,7 @@
 
 On-device dictation for macOS.
 A Swift CLI holds all the logic;
-a thin Hammerspoon Spoon handles the hotkey and paste-back.
+a thin Hammerspoon Spoon handles the hotkeys, recording pill and paste-back.
 See `README.md` for the user-facing side.
 
 Swift and the other tools are pinned in `mise.toml` and `mise.lock`;
