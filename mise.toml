@@ -26,27 +26,20 @@ description = "Apply every available fix from hk.pkl"
 run = "hk fix --all"
 
 [tasks.build]
-description = "Build the release binary and sign it"
-run = ["swift build --configuration release", { task = "sign" }]
-
-[tasks.sign]
-description = "Ad-hoc sign the release binary with zeg.entitlements"
-run = 'codesign --force --sign - --identifier zeg --entitlements zeg.entitlements .build/release/zeg'
+description = "Build the release binary"
+run = "swift build --configuration release"
 
 [tasks.test]
 description = "Run the unit tests"
 run = "swift test"
 
 [tasks.smoke]
-description = "Run the signed release binary on a fixture and check its signature"
+description = "Run the release binary on a fixture"
 depends = ["build"]
 run = '''
 set -o errexit -o nounset -o pipefail
 .build/release/zeg --version
 .build/release/zeg listen --help >/dev/null
-codesign --display --entitlements - .build/release/zeg 2>/dev/null |
-  grep --quiet com.apple.security.device.audio-input ||
-  { echo "zeg is not signed with zeg.entitlements"; exit 1; }
 
 # zeg finish on made-up text, with config and history in a temporary directory.
 tmp="$(mktemp -d)"

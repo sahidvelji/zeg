@@ -30,6 +30,6 @@ jobs:
       - run: mise run test
         shell: bash
 
-      # smoke depends on build, so this also builds and signs the binary.
+      # smoke depends on build, so this also builds the binary.
       - run: mise run smoke
         shell: bash

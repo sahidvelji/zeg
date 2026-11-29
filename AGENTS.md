@@ -12,11 +12,11 @@ rather than calling `swift` or the linters directly.
 
 ## Building
 
-`mise run build` builds the release binary
-and ad-hoc signs it with `zeg.entitlements`.
-Never use `swift run`:
-it skips signing, so the binary lacks the entitlements the tasks expect.
-`mise run smoke` builds, then runs the signed binary;
+`mise run build` builds the release binary at `.build/release/zeg`.
+It needs no code signing or entitlements:
+the microphone permission belongs to the app that launches zeg
+(the terminal or Hammerspoon), not to zeg itself.
+`mise run smoke` builds, then runs that binary;
 extend it when a command gains something worth guarding.
 
 ## Code layout
