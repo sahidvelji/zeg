@@ -58,6 +58,14 @@ package struct RuleSet {
   private let phrases: [String: [PhraseRule]]
   private let regexes: [RegexRule]
 
+  /// A rule set with no rules, which leaves text unchanged.
+  package static let empty = RuleSet()
+
+  private init() {
+    phrases = [:]
+    regexes = []
+  }
+
   /// Parses the rule files in order; rules in later files override earlier ones.
   package init(files: [(source: String, contents: String)]) throws {
     var phrasesByKey: [String: PhraseRule] = [:]

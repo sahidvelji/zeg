@@ -1,0 +1,54 @@
+import Foundation
+
+/// What `zeg finish` prints, and the problems it worked around.
+package struct FinishResult: Equatable, Sendable {
+  /// The text to print, or nil when the input was empty.
+  package var output: String?
+  /// Problems that didn't stop the dictation, for stderr.
+  package var warnings: [String]
+
+  package init(output: String?, warnings: [String]) {
+    self.output = output
+    self.warnings = warnings
+  }
+}
+
+/// Applies the replacement rules to `input`, appends a history record, and returns the text.
+///
+/// A problem with the rules or the history file becomes a warning rather than an error,
+/// so the text is always returned: losing a dictation is worse than any of those problems.
+package func finish(
+  input: String,
+  config: Config,
+  historyPath: String,
+  app: String? = nil,
+  durationSeconds: Double? = nil,
+  date: Date = Date()
+) -> FinishResult {
+  let raw = input.trimmingCharacters(in: .whitespacesAndNewlines)
+  guard !raw.isEmpty else { return FinishResult(output: nil, warnings: []) }
+  var warnings: [String] = []
+
+  let rules: RuleSet
+  do {
+    rules = try config.loadRules()
+  } catch {
+    warnings.append("\(error); applying no replacement rules")
+    rules = RuleSet.empty
+  }
+
+  var duration = durationSeconds
+  if let value = duration, !value.isFinite {
+    warnings.append("ignoring duration \(value); it must be a finite number")
+    duration = nil
+  }
+
+  let record = HistoryRecord(
+    raw: raw, rules: rules, app: app, durationSeconds: duration, date: date)
+  do {
+    try History(path: historyPath).append(record)
+  } catch {
+    warnings.append("\(error); the text was not saved to history")
+  }
+  return FinishResult(output: record.final, warnings: warnings)
+}

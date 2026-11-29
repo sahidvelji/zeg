@@ -192,6 +192,18 @@ package struct Config: Equatable, Sendable {
     return config
   }
 
+  /// Resolves a path given on the command line the same way as paths in the config file,
+  /// but relative to the current directory.
+  package static func resolve(argument path: String, environment: [String: String]) throws
+    -> String
+  {
+    let directory = FileManager.default.currentDirectoryPath
+    guard let resolved = Paths(environment: environment).resolve(path, relativeTo: directory) else {
+      throw ConfigError(path: path, reason: Paths.unsupportedHomeReason)
+    }
+    return resolved
+  }
+
   /// The settings used when the config file doesn't set them.
   package static func defaults(environment: [String: String]) -> Config {
     let paths = Paths(environment: environment)

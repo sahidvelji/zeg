@@ -38,7 +38,7 @@ description = "Run the unit tests"
 run = "swift test"
 
 [tasks.smoke]
-description = "Run the signed release binary and check its signature"
+description = "Run the signed release binary on a fixture and check its signature"
 depends = ["build"]
 run = '''
 set -o errexit -o nounset -o pipefail
@@ -47,4 +47,17 @@ set -o errexit -o nounset -o pipefail
 codesign --display --entitlements - .build/release/zeg 2>/dev/null |
   grep --quiet com.apple.security.device.audio-input ||
   { echo "zeg is not signed with zeg.entitlements"; exit 1; }
+
+# zeg finish on made-up text, with config and history in a temporary directory.
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+printf 'dynamo db\tDynamoDB\n' >"$tmp/rules.tsv"
+printf 'replacements = ["rules.tsv"]\nhistory = "history.jsonl"\n' >"$tmp/config.toml"
+printf 'I use dynamo db daily.\n' |
+  .build/release/zeg finish --config "$tmp/config.toml" --app com.example.editor >"$tmp/out"
+# Appending x keeps any trailing newline in the comparison.
+[ "$(cat "$tmp/out"; printf x)" = "I use DynamoDB daily.x" ] ||
+  { echo "unexpected zeg finish output: $(cat "$tmp/out")"; exit 1; }
+grep --quiet '"final":"I use DynamoDB daily."' "$tmp/history.jsonl" ||
+  { echo "zeg finish wrote no history record"; exit 1; }
 '''
