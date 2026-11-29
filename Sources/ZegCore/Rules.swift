@@ -141,7 +141,13 @@ package struct RuleSet {
     guard !trimmed.isEmpty, !trimmed.hasPrefix("#") else { return nil }
 
     let columns = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
-    guard columns.count == 2 || columns.count == 3 else {
+    guard columns.count != 1 else {
+      throw fail(
+        "expected heard<TAB>meant or heard<TAB>meant<TAB>regex;"
+          + " a rule that deletes needs a tab after heard, which some editors strip"
+      )
+    }
+    guard columns.count <= 3 else {
       throw fail("expected heard<TAB>meant or heard<TAB>meant<TAB>regex")
     }
 
@@ -270,8 +276,9 @@ package struct RuleSet {
   /// Whether the text between two words ends a sentence or line, as in "done. Next".
   /// A terminator without whitespace, as in "node.js", is not a break.
   private static func isSentenceBreak(_ gap: Substring) -> Bool {
-    gap.contains(where: \.isNewline)
-      || (gap.contains(where: isSentenceTerminator) && gap.contains(where: \.isWhitespace))
+    guard !gap.contains(where: \.isNewline) else { return true }
+    guard let terminator = gap.lastIndex(where: isSentenceTerminator) else { return false }
+    return gap[terminator...].contains(where: \.isWhitespace)
   }
 
   private static func isSentenceTerminator(_ character: Character) -> Bool {
@@ -306,6 +313,53 @@ package struct RuleSet {
       result += chunk
     }
 
+    /// Tidies around a deleted phrase, given the text after it and the word that follows.
+    func deletePhrase(startsSentence: Bool, capitalized: Bool, after: Substring, next: Word?) {
+      if next != nil, !Self.isSentenceBreak(after) {
+        if startsSentence {
+          // Take the commas and spaces after it: "Um, so we" → "So we".
+          atSentenceStart = true
+          if capitalized { capitalizeNext = true }
+        } else if after.contains(",") {
+          // A filler between commas goes with both: "Is it, um, ready?" → "Is it ready?"
+          trimCommasAndSpaces()
+          result += " "
+        }
+        copiedUpTo = after.firstIndex { !$0.isWhitespace && $0 != "," } ?? after.endIndex
+      } else if startsSentence {
+        // The phrase is a whole sentence: "Done. Um. Next" → "Done. Next".
+        // Keep a line break that followed it, unless one precedes it already.
+        let lastVisible = after.lastIndex { !$0.isWhitespace }
+        let trailingSpace = after[(lastVisible.map(after.index(after:)) ?? after.startIndex)...]
+        let precedingSpace = result.reversed().prefix(while: \.isWhitespace)
+        if precedingSpace.count == result.count {
+          // Nothing but space precedes it, so nothing should.
+          result = ""
+        } else if next == nil
+          || (trailingSpace.contains(where: \.isNewline)
+            && !precedingSpace.contains(where: \.isNewline))
+        {
+          result.removeLast(precedingSpace.count)
+          result += trailingSpace
+        }
+        copiedUpTo = next?.range.lowerBound ?? text.endIndex
+        atSentenceStart = true
+        if capitalized { capitalizeNext = true }
+      } else {
+        // Take the comma and spaces before it: "I think, um." → "I think."
+        trimCommasAndSpaces()
+      }
+    }
+
+    /// Removes commas and spaces, but not line breaks, from the end of the result.
+    func trimCommasAndSpaces() {
+      while let character = result.last,
+        character == "," || (character.isWhitespace && !character.isNewline)
+      {
+        result.removeLast()
+      }
+    }
+
     var index = 0
     while index < words.count {
       guard let rule = longestMatch(in: words, at: index) else {
@@ -326,7 +380,7 @@ package struct RuleSet {
       // Only sentence punctuation may follow directly, as in "um," or "um.".
       let touchesTextBefore = before.last.map { !$0.isWhitespace } ?? false
       let touchesTextAfter =
-        after.first.map { !$0.isWhitespace && !",.?!\u{2026}".contains($0) } ?? false
+        (after.first.map { !$0.isWhitespace && !",.?!\u{2026}".contains($0) } ?? false)
         || (next != nil && !after.contains(where: \.isWhitespace))
       if rule.meant.isEmpty, touchesTextBefore || touchesTextAfter {
         index += 1
@@ -346,44 +400,12 @@ package struct RuleSet {
         continue
       }
 
-      let startsSentence = first.startsSentence || atSentenceStart
-      let deletedCapital = text[span].first?.isUppercase == true
-      let closesSentence = next == nil || Self.isSentenceBreak(after)
-      if !closesSentence {
-        // Take the commas and spaces after the phrase:
-        // "So, um, I think" → "So, I think"; "Um, so" → "So".
-        copiedUpTo = after.firstIndex { !$0.isWhitespace && $0 != "," } ?? after.endIndex
-        if startsSentence {
-          atSentenceStart = true
-          if deletedCapital { capitalizeNext = true }
-        }
-      } else if startsSentence {
-        // The phrase is a whole sentence: "Done. Um. Next" → "Done. Next".
-        // Keep a line break that followed it, unless one precedes it already.
-        let lastVisible = after.lastIndex { !$0.isWhitespace }
-        let trailingSpace = after[(lastVisible.map(after.index(after:)) ?? after.startIndex)...]
-        let precedingSpace = result.reversed().prefix(while: \.isWhitespace)
-        if precedingSpace.count == result.count {
-          // Nothing but space precedes it, so nothing should.
-          result = ""
-        } else if next == nil
-          || (trailingSpace.contains(where: \.isNewline)
-            && !precedingSpace.contains(where: \.isNewline))
-        {
-          result.removeLast(precedingSpace.count)
-          result += trailingSpace
-        }
-        copiedUpTo = next?.range.lowerBound ?? text.endIndex
-        atSentenceStart = true
-        if deletedCapital { capitalizeNext = true }
-      } else {
-        // Take the comma and spaces before the phrase: "I think, um." → "I think."
-        while let character = result.last,
-          character == "," || (character.isWhitespace && !character.isNewline)
-        {
-          result.removeLast()
-        }
-      }
+      deletePhrase(
+        startsSentence: first.startsSentence || atSentenceStart,
+        capitalized: text[span].first?.isUppercase == true,
+        after: after,
+        next: next
+      )
     }
     copyText(upTo: text.endIndex)
     return result

@@ -66,9 +66,10 @@ only where its first column has one too,
 so `git hub` leaves "I use git. Hub is down" alone,
 while `mr. smith` still matches "Mr. Smith".
 An empty second column deletes the phrase
-along with the comma and space that go with it,
-so "So, you know, it works" becomes "So, it works",
+along with the commas and spaces that go with it,
+so "It was, you know, fine" becomes "It was fine",
 and a sentence that started with the phrase starts with a capital again.
+Keep the tab after the phrase: some editors strip it on save.
 A phrase that touches other text, as in `um.js` or `(um)`, is never deleted.
 The tidying knows commas, sentence punctuation and line breaks only:
 deleting between dashes or before a colon leaves them behind,

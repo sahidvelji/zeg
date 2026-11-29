@@ -124,7 +124,7 @@ private func rules(_ contents: String) throws -> RuleSet {
 @Suite struct DeletionTests {
   @Test(arguments: [
     ("I um think so", "I think so"),
-    ("So, um, I think so.", "So, I think so."),
+    ("So, um, I think so.", "So I think so."),
     ("Um, so we went.", "So we went."),
     ("um, so we went.", "so we went."),
     ("Done. Um, next one.", "Done. Next one."),
@@ -133,7 +133,11 @@ private func rules(_ contents: String) throws -> RuleSet {
     ("Done. Um. Next one.", "Done. Next one."),
     ("Done. Um.", "Done."),
     ("Um.", ""),
-    ("So, um, uh, I think.", "So, I think."),
+    ("So, um, uh, I think.", "So I think."),
+    ("Is it, um, ready?", "Is it ready?"),
+    ("We met, uh, yesterday, um, at noon.", "We met yesterday at noon."),
+    ("Well, you know, I, um, think so.", "Well, you know, I think so."),
+    ("Hello .NET is fine", "Hello .NET is fine"),
     ("Um, uh, so.", "So."),
     ("Is it, um?", "Is it?"),
     ("Done. Um, uh. Next one.", "Done. Next one."),
@@ -159,7 +163,7 @@ private func rules(_ contents: String) throws -> RuleSet {
     ("Um, uh.\nNext.", "Next."),
     ("Um\n", ""),
     ("Um, 3pm works.", "3pm works."),
-    ("Um, 42, uh, things.", "42, things."),
+    ("Um, 42, uh, things.", "42 things."),
     ("Um \u{1F389} next.", "\u{1F389} next."),
     ("Um, eBay works.", "eBay works."),
     ("I use um.js daily", "I use um.js daily"),
@@ -188,7 +192,7 @@ private func rules(_ contents: String) throws -> RuleSet {
   @Test func recordsDeletions() throws {
     let set = try rules("you know\t")
     let result = set.apply(to: "It was, you know, fine.")
-    #expect(result.text == "It was, fine.")
+    #expect(result.text == "It was fine.")
     #expect(result.replacements == [Replacement(heard: "you know", meant: "")])
   }
 }
@@ -291,7 +295,11 @@ private func rules(_ contents: String) throws -> RuleSet {
   }
 
   @Test(arguments: [
-    ("only one column", 1, "expected heard<TAB>meant or heard<TAB>meant<TAB>regex"),
+    (
+      "only one column", 1,
+      "expected heard<TAB>meant or heard<TAB>meant<TAB>regex;"
+        + " a rule that deletes needs a tab after heard, which some editors strip"
+    ),
     ("a\tb\tc\td", 1, "expected heard<TAB>meant or heard<TAB>meant<TAB>regex"),
     ("\tmeant", 1, "heard is empty"),
     ("\tx\tregex", 1, "heard is empty"),
