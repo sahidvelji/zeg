@@ -2,6 +2,7 @@
 # come from the macOS SDK in Xcode or the Command Line Tools.
 # Swift must be at least as new as the Swift that built the installed SDK.
 [tools]
+"aqua:bats-core/bats-core" = "1.14.0"
 "aqua:owenlamont/ryl" = "0.30.0"
 betterleaks = "v1.10.1"
 biome = "2.6.2"
@@ -10,6 +11,8 @@ hk = { version = "2.14.0", workflow = "release.yml" }
 jactionlint = { version = "v2.6.0", workflow = "release.yaml" }
 pkl = "0.33.1"
 rumdl = "v0.3.6"
+shellcheck = "0.11.0"
+shfmt = "3.14.1"
 swift = "6.4.3"
 tombi = "1.11.3"
 typos = "1.52.2"
@@ -33,134 +36,3 @@ run = "swift build --configuration release"
 [tasks.test]
 description = "Run the unit tests"
 run = "swift test"
-
-[tasks.smoke]
-description = "Run the release binary on a fixture"
-depends = ["build"]
-run = '''
-set -o errexit -o nounset -o pipefail
-.build/release/zeg --version
-listen_help="$(.build/release/zeg listen --help)"
-case "$listen_help" in
-  *--json*) ;;
-  *) echo "zeg listen offers no --json"; exit 1 ;;
-esac
-
-# zeg finish on made-up text, with config and history in a temporary directory.
-tmp="$(mktemp -d)"
-trap 'rm -rf "$tmp"' EXIT
-printf 'dynamo db\tDynamoDB\n' >"$tmp/rules.tsv"
-printf 'replacements = ["rules.tsv"]\nhistory = "history.jsonl"\n' >"$tmp/config.toml"
-printf 'I use dynamo db daily.\n' |
-  .build/release/zeg finish --config "$tmp/config.toml" --app com.example.editor >"$tmp/out"
-# Appending x keeps any trailing newline in the comparison.
-[ "$(cat "$tmp/out"; printf x)" = "I use DynamoDB daily.x" ] ||
-  { echo "unexpected zeg finish output: $(cat "$tmp/out")"; exit 1; }
-grep --quiet '"final":"I use DynamoDB daily."' "$tmp/history.jsonl" ||
-  { echo "zeg finish wrote no history record"; exit 1; }
-grep --quiet "\"rule\":{\"file\":\"$tmp/rules.tsv\",\"heard\":\"dynamo db\"" "$tmp/history.jsonl" ||
-  { echo "zeg finish recorded no rule for the replacement"; exit 1; }
-grep --quiet "\"zeg_version\":\"$(.build/release/zeg --version)\"" "$tmp/history.jsonl" ||
-  { echo "zeg finish recorded no zeg version"; exit 1; }
-grep --quiet '"macos_version":"[0-9]*\.[0-9]*\.[0-9]*"' "$tmp/history.jsonl" ||
-  { echo "zeg finish recorded no macOS version"; exit 1; }
-# A negative duration, even as a separate argument, is dropped, never the dictation.
-printf 'A made-up second line.\n' |
-  .build/release/zeg finish --config "$tmp/config.toml" --duration -2.5 --app '' >/dev/null 2>&1
-grep --quiet '"final":"A made-up second line."' "$tmp/history.jsonl" ||
-  { echo "zeg finish lost a dictation with a negative duration"; exit 1; }
-tail -n 1 "$tmp/history.jsonl" | grep --quiet '"warnings":\["ignoring duration -2.5' ||
-  { echo "zeg finish did not record the duration warning"; exit 1; }
-! tail -n 1 "$tmp/history.jsonl" | grep --quiet '"app"' ||
-  { echo "zeg finish recorded an empty app"; exit 1; }
-# A broken rule file and an unknown config key are recorded as warnings.
-printf 'no tab here\n' >"$tmp/broken.tsv"
-printf 'replacements = ["broken.tsv"]\nhistory = "history.jsonl"\nbogus = 1\n' >"$tmp/broken.toml"
-printf 'A made-up third line.\n' |
-  .build/release/zeg finish --config "$tmp/broken.toml" >/dev/null 2>&1
-tail -n 1 "$tmp/history.jsonl" | grep --quiet 'using the default instead' ||
-  { echo "zeg finish did not record the config warning"; exit 1; }
-tail -n 1 "$tmp/history.jsonl" | grep --quiet 'applying no replacement rules' ||
-  { echo "zeg finish did not record the rule file warning"; exit 1; }
-
-# zeg finish --json records how the text was heard.
-printf '{"engine":"speechtranscriber","locale":"en-CA","microphones":["Made-up Mic"],"segments":[{"end":1.2,"start":0,"words":[{"confidence":0.9,"end":1.2,"start":0,"text":"I use dynamo db."}]}],"text":"I use dynamo db."}\n' |
-  .build/release/zeg finish --json --config "$tmp/config.toml" >"$tmp/out"
-[ "$(cat "$tmp/out")" = "I use DynamoDB." ] ||
-  { echo "unexpected zeg finish --json output: $(cat "$tmp/out")"; exit 1; }
-tail -n 1 "$tmp/history.jsonl" | grep --quiet '"microphones":\["Made-up Mic"\]' ||
-  { echo "zeg finish --json recorded no microphone"; exit 1; }
-tail -n 1 "$tmp/history.jsonl" | grep --quiet '"segments":{"speechtranscriber":\[{"end":1.2' ||
-  { echo "zeg finish --json recorded no segments"; exit 1; }
-
-# Each shell's completion script generates and offers every subcommand
-# that zeg --help lists.
-commands="$(.build/release/zeg --help | awk '/^SUBCOMMANDS:/ { found = 1; next } found && /^  [a-z]/ { print $1 }')"
-[ -n "$commands" ] || { echo "zeg --help lists no subcommands"; exit 1; }
-for shell in zsh bash fish; do
-  .build/release/zeg --generate-completion-script "$shell" >"$tmp/completion.$shell"
-  for command in $commands; do
-    # fish names subcommands in other strings too, so match its offer of one.
-    case "$shell" in
-      fish) pattern="-fa '$command'" ;;
-      *) pattern="$command" ;;
-    esac
-    grep --quiet --word-regexp --fixed-strings -e "$pattern" "$tmp/completion.$shell" ||
-      { echo "$shell completion script lacks $command"; exit 1; }
-  done
-done
-
-# The scripts parse and register a completion for zeg.
-head -n 1 "$tmp/completion.zsh" | grep --quiet --line-regexp '#compdef zeg' ||
-  { echo "zsh completion script lacks its #compdef line"; exit 1; }
-zsh -n "$tmp/completion.zsh"
-bash -c '. "$1" && complete -p zeg' _ "$tmp/completion.bash" >/dev/null
-# fish isn't installed on macOS, so it is parsed only where it is.
-if command -v fish >/dev/null; then fish --no-execute "$tmp/completion.fish"; fi
-'''
-
-[tasks.dist]
-description = "Build the release archive for a version into dist/"
-usage = 'arg "<version>" help="The version to stamp, without a leading v, such as 0.1.0 or 0.2.0-rc.1"'
-shell = "bash -c"
-run = '''
-set -o errexit -o nounset -o pipefail
-version="${usage_version}"
-number='(0|[1-9][0-9]*)'
-[[ "$version" =~ ^$number\.$number\.$number(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ ]] ||
-  { echo "not a semantic version without build metadata: $version" >&2; exit 1; }
-
-# Stamp the version for this build only; the committed value stays the dev version.
-version_file=Sources/ZegCore/Version.swift
-[ ! -e "$version_file.orig" ] ||
-  { echo "$version_file.orig exists from an interrupted run; restore it first" >&2; exit 1; }
-cp "$version_file" "$version_file.orig"
-trap 'mv "$version_file.orig" "$version_file"' EXIT
-sed -i '' "s/^package let zegVersion = .*/package let zegVersion = \"$version\"/" "$version_file"
-swift build --configuration release
-[ "$(.build/release/zeg --version)" = "$version" ] ||
-  { echo "zeg --version does not print $version" >&2; exit 1; }
-
-# zeg sits at the archive root, where mise's github backend looks for it.
-staging="$(mktemp -d)"
-cp .build/release/zeg LICENSE README.md "$staging/"
-mkdir -p dist
-archive="dist/zeg-$version-macos-arm64.tar.gz"
-tar --create --gzip --file "$archive" --directory "$staging" zeg LICENSE README.md
-rm -rf "$staging"
-echo "$archive"
-'''
-
-[tasks.next-version]
-description = "Print the next release's version, or nothing if no commit since the last release needs one"
-shell = "bash -c"
-run = '''
-set -o errexit -o nounset -o pipefail
-# git-cliff reads cliff.toml: feat, fix and perf commits release; others don't.
-next="$(git-cliff --bumped-version)"
-# A release from an older commit than the newest tag would go out of order.
-newer="$(git tag --list 'v[0-9]*' --no-merged HEAD)"
-[ -z "$newer" ] || { echo "HEAD is behind release $newer; not releasing" >&2; exit 1; }
-latest="$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || true)"
-[ "$next" = "$latest" ] || echo "${next#v}"
-'''

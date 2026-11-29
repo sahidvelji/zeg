@@ -156,7 +156,8 @@ and [mise](https://mise.jdx.dev), which installs Swift.
 ```sh
 mise install
 mise run build   # builds .build/release/zeg
-mise run test
+mise run test    # unit tests
+mise run smoke   # tests the built binary
 ```
 
 ## Credits
