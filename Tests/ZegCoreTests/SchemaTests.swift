@@ -26,6 +26,18 @@ private func properties(_ schema: [String: Any]) throws -> [String: [String: Any
     #expect(schema["additionalProperties"] as? Bool == false)
   }
 
+  @Test func rejectsUserHomePathsLikeZeg() throws {
+    let properties = try properties(schema("config.schema.json"))
+    let items = try #require(properties["replacements"]?["items"] as? [String: Any])
+    for property in [items, try #require(properties["history"])] {
+      let not = try #require(property["not"] as? [String: Any])
+      let pattern = try Regex(try #require(not["pattern"] as? String))
+      #expect(try pattern.firstMatch(in: "~someone/rules.tsv") != nil)
+      #expect(try pattern.firstMatch(in: "~/rules.tsv") == nil)
+      #expect(try pattern.firstMatch(in: "~") == nil)
+    }
+  }
+
   @Test func givesTheDefaultLocale() throws {
     let locale = try #require(try properties(schema("config.schema.json"))["locale"])
     #expect(locale["default"] as? String == Config.defaults(environment: [:]).locale)
@@ -46,6 +58,24 @@ private func properties(_ schema: [String: Any]) throws -> [String: [String: Any
     #expect(Set(try properties(schema("history-record.schema.json")).keys) == Set(fields))
     let full = try record(app: "com.example.editor", durationSeconds: 4.5)
     #expect(Set(full.keys) == Set(fields))
+  }
+
+  @Test func typesEachFieldAsZegWritesIt() throws {
+    let properties = try properties(schema("history-record.schema.json"))
+    let full = try record(app: "com.example.editor", durationSeconds: 4.5)
+    for (field, value) in full {
+      let type =
+        switch value {
+        case is String: "string"
+        case is [Any]: "array"
+        case is [String: Any]: "object"
+        default: "number"
+        }
+      #expect(properties[field]?["type"] as? String == type, "\(field)")
+    }
+    // finish keeps any finite duration, negative ones included.
+    let duration = try #require(properties["duration_s"])
+    #expect(duration["minimum"] == nil && duration["exclusiveMinimum"] == nil)
   }
 
   @Test func requiresTheFieldsEveryRecordHas() throws {

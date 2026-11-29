@@ -74,7 +74,8 @@ so it never stops a dictation.
 Editors and linters that read JSON Schema for TOML,
 such as [tombi](https://tombi-toml.github.io/tombi/),
 can check a config before zeg reads it
-when its first line names the schema:
+when a comment at the top names the schema,
+which follows the latest release:
 
 ```toml
 #:schema https://raw.githubusercontent.com/sahidvelji/zeg/main/schemas/config.schema.json

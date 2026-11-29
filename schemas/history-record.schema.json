@@ -54,8 +54,7 @@
     },
     "duration_s": {
       "description": "How long the recording lasted, in seconds, when known.",
-      "type": "number",
-      "minimum": 0
+      "type": "number"
     },
     "replacements": {
       "description": "The replacements made, in order, as [heard, meant] pairs. An empty meant means the phrase was deleted.",
