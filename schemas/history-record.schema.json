@@ -35,14 +35,15 @@
       ]
     },
     "outputs": {
-      "description": "The raw text from each engine, keyed by engine name and trimmed of surrounding whitespace: exactly what the replacement rules saw.",
+      "description": "The raw text from each engine, keyed by engine name and trimmed of surrounding whitespace: exactly what the replacement rules saw. It always includes the primary engine.",
       "type": "object",
       "additionalProperties": {
         "type": "string"
-      }
+      },
+      "minProperties": 1
     },
     "final": {
-      "description": "The text after replacement rules: what was pasted.",
+      "description": "The text after replacement rules: what zeg finish printed, for the caller to paste.",
       "type": "string"
     },
     "app": {

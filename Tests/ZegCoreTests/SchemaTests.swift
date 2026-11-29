@@ -77,6 +77,14 @@ private func properties(_ schema: [String: Any]) throws -> [String: [String: Any
     #expect(properties["duration_s"]?["minimum"] as? Int == 0)
   }
 
+  @Test func requiresAtLeastThePrimaryOutput() throws {
+    let outputs = try #require(try properties(schema("history-record.schema.json"))["outputs"])
+    #expect(outputs["minProperties"] as? Int == 1)
+    let record = try record(app: nil, durationSeconds: nil)
+    let primary = try #require(record["primary"] as? String)
+    #expect((record["outputs"] as? [String: String])?[primary] != nil)
+  }
+
   @Test func requiresTheFieldsEveryRecordHas() throws {
     let schema = try schema("history-record.schema.json")
     let required = try #require(schema["required"] as? [String])
