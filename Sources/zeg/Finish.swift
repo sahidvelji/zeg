@@ -16,9 +16,8 @@ struct Finish: AsyncParsableCommand {
 
       With --json, stdin is the output of `zeg listen --json`, and the history record \
       also keeps the locale, microphones, every word's confidence and timing, and \
-      the engine's alternative transcriptions. If the input isn't `zeg listen --json` \
-      output, zeg warns and keeps its text: the `text` field of a JSON object, or \
-      else the whole input.
+      the engine's alternative transcriptions. Input that isn't `zeg listen --json` \
+      output is an error.
       """
   )
 
@@ -33,14 +32,15 @@ struct Finish: AsyncParsableCommand {
   @Option(help: "The bundle id of the app the text is for, saved in history unless empty.")
   var app: String?
 
-  // Unconditional parsing takes `--duration -2.5` as a value rather than an unknown flag,
-  // so a bad duration is dropped with a warning instead of losing the dictation.
   @Option(
-    parsing: .unconditional,
-    help: ArgumentHelp(
-      "How long the recording lasted, saved in history; a negative value is ignored.",
-      valueName: "seconds"))
+    help: ArgumentHelp("How long the recording lasted, saved in history.", valueName: "seconds"))
   var duration: Double?
+
+  func validate() throws {
+    if let duration, !duration.isFinite || duration < 0 {
+      throw ValidationError("--duration must be a finite number of seconds, zero or more.")
+    }
+  }
 
   func run() async throws {
     // In `zeg listen | zeg finish`, Ctrl-C signals both processes. Ignore it when reading
@@ -64,7 +64,7 @@ struct Finish: AsyncParsableCommand {
       throw error
     }
 
-    let result = ZegCore.finish(
+    let result = try ZegCore.finish(
       input: input,
       json: json,
       rules: rules,

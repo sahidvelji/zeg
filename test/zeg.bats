@@ -97,12 +97,11 @@ completion_offers_every_subcommand() {
     '.zeg_version == $version and (.macos_version | test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))'
 }
 
-@test "zeg finish drops a negative duration, not the dictation" {
-  # The value is a separate argument, so it must not parse as an option.
-  run "$zeg" finish --config config.toml --duration -2.5 <<<'A made-up line.'
-  [ "$status" -eq 0 ]
-  newest_record_matches '.final == "A made-up line." and (has("duration_s") | not)'
-  newest_record_matches '.warnings[0] | startswith("ignoring duration -2.5")'
+@test "zeg finish rejects a negative duration" {
+  run --separate-stderr "$zeg" finish --config config.toml --duration=-2.5 <<<'A made-up line.'
+  [ "$status" -eq 64 ]
+  [ ! -e history.jsonl ]
+  [[ "$stderr" == *"--duration must be a finite number"* ]]
 }
 
 @test "zeg finish records no empty app" {
@@ -151,6 +150,14 @@ completion_offers_every_subcommand() {
 {"engine":"speechtranscriber","locale":"en-CA","microphones":["Made-up Mic"],"segments":[{"end":1.2,"start":0,"words":[{"confidence":0.9,"end":1.2,"start":0,"text":"I use dynamo db."}]}],"text":"I use dynamo db."}
 EOF
   [ "$(cat out)" = "I use DynamoDB." ]
+}
+
+@test "zeg finish --json fails on input that isn't a transcript" {
+  run --separate-stderr "$zeg" finish --json --config config.toml <<<'I use dynamo db daily.'
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+  [ ! -e history.jsonl ]
+  [[ "$stderr" == *"not zeg listen --json output"* ]]
 }
 
 @test "zeg finish --json records how the text was heard" {

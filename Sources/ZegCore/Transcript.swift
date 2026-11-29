@@ -184,32 +184,4 @@ extension Transcript {
   package static func parse(_ json: String) throws -> Transcript {
     try JSONDecoder().decode(Transcript.self, from: Data(json.utf8))
   }
-
-  /// The transcript with values outside their range dropped: a confidence outside 0 to 1
-  /// and negative times, which the engine never reports but other input might.
-  package func droppingInvalidValues() -> Transcript {
-    func time(_ value: Double?) -> Double? { value.flatMap { $0 >= 0 ? $0 : nil } }
-    var transcript = self
-    transcript.segments = segments.map { segment in
-      var segment = segment
-      segment.start = time(segment.start)
-      segment.end = time(segment.end)
-      segment.words = segment.words.map { word in
-        var word = word
-        word.confidence = word.confidence.flatMap { (0...1).contains($0) ? $0 : nil }
-        word.start = time(word.start)
-        word.end = time(word.end)
-        return word
-      }
-      return segment
-    }
-    return transcript
-  }
-
-  /// The `text` of a JSON object that isn't a whole transcript, such as one from
-  /// another zeg version, or nil if `json` isn't an object with a string `text`.
-  package static func text(ofPartial json: String) -> String? {
-    let object = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]
-    return object?["text"] as? String
-  }
 }

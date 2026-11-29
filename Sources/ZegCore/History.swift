@@ -22,8 +22,6 @@ package struct HistoryRecord: Codable, Equatable, Sendable {
   package var durationSeconds: Double?
   /// The replacements made, in order, each with the rule that made it.
   package var replacements: [Replacement]
-  /// Problems zeg worked around for this dictation, such as an ignored duration.
-  package var warnings: [String]
   /// The zeg version that made the record.
   package var zegVersion: String
   /// The macOS version, such as `26.1.0`; the speech model changes with it.
@@ -40,7 +38,7 @@ package struct HistoryRecord: Codable, Equatable, Sendable {
 
   /// The record's JSON field names, which schemas/history-record.schema.json describes.
   package enum CodingKeys: String, CodingKey, CaseIterable {
-    case id, ts, primary, outputs, final, app, replacements, warnings, locale, microphones
+    case id, ts, primary, outputs, final, app, replacements, locale, microphones
     case segments
     case durationSeconds = "duration_s"
     case zegVersion = "zeg_version"
@@ -59,7 +57,6 @@ package struct HistoryRecord: Codable, Equatable, Sendable {
     rules: RuleSet,
     app: String? = nil,
     durationSeconds: Double? = nil,
-    warnings: [String] = [],
     platform: Platform = .current,
     date: Date = Date(),
     timeZone: TimeZone = .current,
@@ -76,7 +73,6 @@ package struct HistoryRecord: Codable, Equatable, Sendable {
     self.app = app
     self.durationSeconds = durationSeconds
     replacements = result.replacements
-    self.warnings = warnings
     zegVersion = platform.zegVersion
     macOSVersion = platform.macOSVersion
     macOSBuild = platform.macOSBuild
