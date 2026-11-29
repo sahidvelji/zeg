@@ -54,6 +54,18 @@ printf 'I use dynamo db daily.\n' |
   { echo "unexpected zeg finish output: $(cat "$tmp/out")"; exit 1; }
 grep --quiet '"final":"I use DynamoDB daily."' "$tmp/history.jsonl" ||
   { echo "zeg finish wrote no history record"; exit 1; }
+
+# Each shell's completion script generates and offers every subcommand;
+# zsh and bash also parse it (fish isn't installed on macOS).
+for shell in zsh bash fish; do
+  .build/release/zeg --generate-completion-script "$shell" >"$tmp/completion.$shell"
+  for command in listen finish; do
+    grep --quiet "$command" "$tmp/completion.$shell" ||
+      { echo "$shell completion script lacks $command"; exit 1; }
+  done
+done
+zsh -n "$tmp/completion.zsh"
+bash -n "$tmp/completion.bash"
 '''
 
 [tasks.dist]

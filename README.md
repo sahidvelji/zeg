@@ -39,6 +39,23 @@ A release is published automatically for every change merged to `main`
 that adds a feature or fixes a bug.
 Releases are built on macOS 26 for Apple silicon and are not notarized.
 
+### Shell completions
+
+`zeg --generate-completion-script <shell>` prints a completion script
+for `zsh`, `bash` or `fish`.
+For zsh, save it to a directory on your `fpath`,
+then start a new shell:
+
+```sh
+mkdir -p ~/.zfunc
+zeg --generate-completion-script zsh >~/.zfunc/_zeg
+# in ~/.zshrc, before compinit:
+fpath=(~/.zfunc $fpath)
+```
+
+For bash, source the script from `~/.bashrc`;
+for fish, save it as `~/.config/fish/completions/zeg.fish`.
+
 ## Configuration
 
 zeg reads `~/.config/zeg/config.toml`
