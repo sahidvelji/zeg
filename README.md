@@ -70,6 +70,9 @@ along with the comma and space that go with it,
 so "So, you know, it works" becomes "So, it works",
 and a sentence that started with the phrase starts with a capital again.
 A phrase that touches other text, as in `um.js` or `(um)`, is never deleted.
+The tidying knows commas, sentence punctuation and line breaks only:
+deleting between dashes or before a colon leaves them behind,
+as in "Wait — — next."
 
 A third column of `regex` makes the first column
 a case-insensitive regular expression, applied after the phrase rules;
