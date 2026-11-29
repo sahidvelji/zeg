@@ -96,9 +96,11 @@ Without it, the Spoon leaves the text on the clipboard and says so.
 Each release carries `Zeg.spoon` beside the `zeg` binary.
 To have mise link it into Hammerspoon's Spoons folder
 whenever it installs or upgrades zeg,
-give zeg's entry in your global mise config,
-`~/.config/mise/config.toml`, a `postinstall` command
-in place of the line `mise use` added:
+replace zeg's entry in your global mise config,
+`~/.config/mise/config.toml`, with one that has a `postinstall` command:
+delete the line `mise use` added under `[tools]`,
+and add this table at the end of the file,
+since every key below a table header belongs to that table:
 
 ```toml
 [tools."packslip:github.com/sahidvelji/zeg"]
