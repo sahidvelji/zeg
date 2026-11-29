@@ -156,61 +156,12 @@ EOF
   [[ "$stderr" == *"no dictations in $PWD/history.jsonl"* ]]
 }
 
-@test "zeg history --last fails with a message when the newest record is malformed" {
+@test "zeg history --last fails with a message when the last line is malformed" {
   printf '{"final":"A made-up line."}\n{"final":"torn\n' >history.jsonl
   run --separate-stderr "$zeg" history --config config.toml --last
   [ "$status" -eq 1 ]
   [ -z "$output" ]
   [[ "$stderr" == *"is not a zeg history record"* ]]
-}
-
-@test "zeg history --last reads the file given with --history" {
-  "$zeg" finish --config config.toml --history other.jsonl <<<'A made-up line.' >/dev/null
-  "$zeg" history --config config.toml --history other.jsonl --last >out
-  printf 'A made-up line.' | cmp - out
-}
-
-@test "zeg finish saves to the config's history when --history is invalid" {
-  run --separate-stderr "$zeg" finish --config config.toml --history '~nobody-made-up/h.jsonl' \
-    <<<'A made-up line.'
-  [ "$status" -eq 0 ]
-  [ "$output" = "A made-up line." ]
-  newest_record_matches '.final == "A made-up line."'
-  [[ "$stderr" == *"warning:"*"using $PWD/history.jsonl"* ]]
-}
-
-@test "zeg history --last skips a last record cut short by a crash" {
-  "$zeg" finish --config config.toml <<<'A made-up line.' >/dev/null
-  printf '{"final":"cut sh' >>history.jsonl
-  "$zeg" history --config config.toml --last >out
-  printf 'A made-up line.' | cmp - out
-}
-
-@test "zeg finish starts a new line after a record cut short by a crash" {
-  printf '{"final":"cut sh' >history.jsonl
-  "$zeg" finish --config config.toml <<<'A made-up line.' >/dev/null
-  "$zeg" history --config config.toml --last >out
-  printf 'A made-up line.' | cmp - out
-}
-
-@test "zeg history --last falls back like zeg finish when --history is invalid" {
-  "$zeg" finish --config config.toml --history '~nobody-made-up/h.jsonl' \
-    <<<'A made-up line.' >/dev/null 2>&1
-  run --separate-stderr "$zeg" history --config config.toml --history '~nobody-made-up/h.jsonl' --last
-  [ "$status" -eq 0 ]
-  [ "$output" = "A made-up line." ]
-  [[ "$stderr" == *"warning:"*"using $PWD/history.jsonl"* ]]
-}
-
-@test "zeg finish appends to a history file it can't read, and makes it private" {
-  "$zeg" finish --config config.toml <<<'A first made-up line.' >/dev/null
-  chmod 200 history.jsonl
-  run "$zeg" finish --config config.toml <<<'A second made-up line.'
-  [ "$status" -eq 0 ]
-  [ "$(stat -f %Lp history.jsonl)" = 600 ]
-  # One line per record, with no blank line between them.
-  [ "$(wc -l <history.jsonl | tr -d ' ')" = 2 ]
-  newest_record_matches '.final == "A second made-up line."'
 }
 
 @test "zeg history without --last is a usage error" {

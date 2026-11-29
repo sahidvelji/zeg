@@ -6,8 +6,22 @@ driven from Hammerspoon.
 The name is Dutch for "say".
 
 **Experimental.**
-I build zeg for my own use.
-It may change without notice, and no support is promised.
+zeg may change without notice, and no support is promised.
+
+## Why zeg
+
+I built zeg for Macs that can't run third-party dictation apps,
+but it's meant to do more than fill that gap.
+It runs on-device and offline,
+and it keeps a detailed record of every dictation:
+each word's confidence and timing,
+the engine's alternative transcriptions,
+and which replacement rules changed what.
+That record is the groundwork for what's planned next:
+a corrections file, an agent skill for reviewing dictations,
+and accuracy reports that show which rules and engines are working.
+
+For everyday dictation I personally prefer [Wispr Flow](https://wisprflow.ai).
 
 ## Status
 
@@ -27,12 +41,8 @@ Early development.
 - `zeg history --last`: prints the newest dictation's final text
   with no trailing newline (unless stdout is a terminal),
   so it can be pasted again.
-  If there is no history file, or it holds no dictations,
-  it says so on stderr and exits with status 1,
-  as it does when the file can't be read or its newest record is malformed.
-  It reads the file that `zeg finish` writes with the same options,
-  falling back the same way when they have mistakes,
-  so it finds the newest dictation saved.
+  If there is no history yet, or its last line isn't a history record,
+  it says so on stderr and exits with status 1.
 
 Planned:
 
@@ -151,12 +161,6 @@ Microphone names can include a person's name,
 as Bluetooth headphones often do.
 [`schemas/history-record.schema.json`](schemas/history-record.schema.json)
 describes one record.
-`zeg history --last` reads only the end of the file,
-so it stays fast however long the history grows.
-If a crash cut the last record short while it was being saved,
-that dictation was never printed,
-so `--last` prints the one before it,
-and the next record starts on a new line.
 A reader should ignore fields it doesn't know,
 since later versions may add fields.
 Until zeg 1.0, a release may also rename or reshape fields,

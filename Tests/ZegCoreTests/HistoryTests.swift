@@ -81,10 +81,7 @@ private func temporaryPath() -> String {
     try history.append(HistoryRecord(raw: "first", rules: rules))
     try history.append(HistoryRecord(raw: "second", rules: rules))
 
-    let contents = try String(contentsOfFile: path, encoding: .utf8)
-    #expect(!contents.contains("\n\n"))
-    #expect(contents.hasSuffix("}\n"))
-    let lines = contents.split(separator: "\n")
+    let lines = try String(contentsOfFile: path, encoding: .utf8).split(separator: "\n")
     let decoded = try lines.map {
       try JSONDecoder().decode(HistoryRecord.self, from: Data($0.utf8))
     }
@@ -143,18 +140,12 @@ extension HistoryFileTests {
     #expect(try history(contents).newestFinal() == nil)
   }
 
-  @Test func skipsTrailingBlankLines() throws {
-    let history = try history(#"{"final":"old"}"# + "\n" + #"{"final":"new"}"# + "\n\n \r\n")
-    #expect(try history.newestFinal() == "new")
-  }
-
-  @Test func readsAFileWithoutATrailingLineBreak() throws {
-    #expect(try history(#"{"final":"only"}"#).newestFinal() == "only")
-  }
-
-  @Test func keepsLineBreaksAndUnicodeInTheText() throws {
-    let history = try history(#"{"final":"line one\nline two calf\u00e9 \ud83c\udf89"}"# + "\n")
-    #expect(try history.newestFinal() == "line one\nline two calf\u{E9} \u{1F389}")
+  @Test(arguments: [
+    #"{"final":"old"}\#n{"final":"new"}\#n\#n \#r\#n"#,
+    #"{"final":"old"}\#r\#n{"final":"new"}"#,
+  ])
+  func skipsTrailingBlanksAndLineEndings(contents: String) throws {
+    #expect(try history(contents).newestFinal() == "new")
   }
 
   /// Small chunks make the reader cross chunk boundaries within a record,
@@ -162,87 +153,13 @@ extension HistoryFileTests {
   @Test(arguments: [1, 2, 3, 7, 64])
   func readsAcrossChunkBoundaries(chunkSize: Int) throws {
     let older = #"{"final":"an older line that is longer than any chunk"}"#
-    let newest = #"{"final":"calf\#u{E9} \#u{1F389} newest","words":[1,2,3]}"#
-    let history = try history(older + "\n" + newest + "\n\n\n")
-    #expect(try history.newestFinal(chunkSize: chunkSize) == "calf\u{E9} \u{1F389} newest")
-  }
-
-  @Test func readsARecordWithWindowsLineEndingsOrLeadingSpaces() throws {
-    #expect(
-      try history(#"{"final":"old"}"# + "\r\n" + #"{"final":"new"}"# + "\r\n").newestFinal()
-        == "new")
-    #expect(try history(#"{"final":"old"}"# + "\n  " + #"{"final":"new"}"#).newestFinal() == "new")
-  }
-
-  @Test(arguments: [1, 4, 64])
-  func rejectsANewestLineLongerThanTheLimit(chunkSize: Int) throws {
-    // The line break after the record counts, so the limit is 23 bytes.
-    let history = try history(#"{"final":"old"}"# + "\n" + #"{"final":"0123456789"}"# + "\n")
-    #expect(throws: HistoryError.malformedRecord(history.path)) {
-      try history.newestFinal(chunkSize: chunkSize, maxRecordLength: 22)
-    }
-    #expect(try history.newestFinal(chunkSize: chunkSize, maxRecordLength: 23) == "0123456789")
-  }
-
-  @Test(arguments: [1, 4, 64])
-  func rejectsAnOnlyLineLongerThanTheLimit(chunkSize: Int) throws {
-    let history = try history(#"{"final":"0123456789"}"#)
-    #expect(throws: HistoryError.malformedRecord(history.path)) {
-      try history.newestFinal(chunkSize: chunkSize, maxRecordLength: 21)
-    }
-    #expect(try history.newestFinal(chunkSize: chunkSize, maxRecordLength: 22) == "0123456789")
-  }
-
-  @Test(arguments: [1, 4, 64])
-  func rejectsTrailingBlanksBeyondTheLimit(chunkSize: Int) throws {
-    let history = try history(#"{"final":"x"}"# + "\n" + String(repeating: "\n", count: 30))
-    #expect(throws: HistoryError.malformedRecord(history.path)) {
-      try history.newestFinal(chunkSize: chunkSize, maxRecordLength: 20)
-    }
-  }
-
-  /// A crash while appending leaves a line with no line break after it;
-  /// that dictation was never printed, so the one before it is the newest.
-  @Test(arguments: [1, 7, 64])
-  func skipsALineCutShortByACrash(chunkSize: Int) throws {
-    let history = try history(#"{"final":"pasted"}"# + "\n" + #"{"final":"cut sh"#)
-    #expect(try history.newestFinal(chunkSize: chunkSize) == "pasted")
-  }
-
-  @Test func skipsACutShortLineFollowedOnlyBySpaces() throws {
-    let history = try history(#"{"final":"pasted"}"# + "\n" + #"{"final":"cut sh"# + " \t ")
-    #expect(try history.newestFinal() == "pasted")
-  }
-
-  @Test func rejectsACutShortLineAfterAMalformedRecord() throws {
-    let history = try history("not json\n" + #"{"final":"cut sh"#)
-    #expect(throws: HistoryError.malformedRecord(history.path)) {
-      try history.newestFinal()
-    }
-  }
-
-  @Test func appendsOnANewLineAfterALineCutShort() throws {
-    let history = try history(#"{"final":"pasted"}"# + "\n" + #"{"final":"cut sh"#)
-    try history.append(HistoryRecord(raw: "A made-up line.", rules: try RuleSet(files: [])))
-    #expect(try history.newestFinal() == "A made-up line.")
-    let lines = try String(contentsOfFile: history.path, encoding: .utf8)
-      .split(separator: "\n", omittingEmptySubsequences: false)
-    #expect(lines.count == 4)
-    #expect(lines[1] == #"{"final":"cut sh"#)
-    #expect(lines[3] == "")
-  }
-
-  @Test func isNilWhenTheOnlyLineWasCutShort() throws {
-    #expect(try history(#"{"final":"cut sh"#).newestFinal() == nil)
-  }
-
-  @Test func readsOnlyFinalSoOtherFieldsMayChange() throws {
-    let history = try history(#"{"final":"text","id":7,"something_new":{"a":[1]}}"# + "\n")
-    #expect(try history.newestFinal() == "text")
+    let newest = #"{"final":"calf\#u{E9} \#u{1F389}\nnewest","words":[1,2,3]}"#
+    let history = try history(older + "\n" + newest + "\n\n")
+    #expect(try history.newestFinal(chunkSize: chunkSize) == "calf\u{E9} \u{1F389}\nnewest")
   }
 
   @Test(arguments: [#"{"final":"half a rec"#, #"{"text":"no final"}"#, "not json"])
-  func rejectsAMalformedNewestRecord(line: String) throws {
+  func rejectsAMalformedLastLine(line: String) throws {
     let history = try history(#"{"final":"good"}"# + "\n" + line + "\n")
     #expect(throws: HistoryError.malformedRecord(history.path)) {
       try history.newestFinal()

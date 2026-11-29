@@ -8,39 +8,28 @@ struct HistoryCommand: ParsableCommand {
     commandName: "history",
     abstract: "Print past dictations from the history file.",
     discussion: """
-      With --last, prints the newest dictation's final text, as pasted, with no \
-      trailing newline (unless stdout is a terminal), so it can be pasted again. \
-      Only the end of the history file is read. If the history file is missing or \
-      holds no dictations, zeg says so on stderr and exits with status 1, as it does \
-      when the file can't be read or its newest record is malformed. It reads the file \
-      that `zeg finish` writes with the same --config and --history, falling back the \
-      same way when they have mistakes, so it finds the newest dictation saved.
+      With --last, prints the newest dictation's final text with no trailing newline \
+      (unless stdout is a terminal), so it can be pasted again. If the history file is \
+      missing, holds no dictations, or its last line isn't a history record, zeg says \
+      so on stderr and exits with status 1.
       """
   )
 
   @OptionGroup var options: ConfigOptions
 
-  @OptionGroup var history: HistoryOption
-
   @Flag(help: "Print the newest dictation's final text.")
   var last = false
 
   func validate() throws {
-    guard last else {
-      throw ValidationError("zeg history needs --last.")
-    }
+    guard last else { throw ValidationError("zeg history needs --last.") }
   }
 
   func run() throws {
     let (config, _) = options.load()
-    let path = history.path(config: config)
-    guard let text = try History(path: path).newestFinal() else {
-      throw NoDictations(path: path)
+    guard let text = try History(path: config.history).newestFinal() else {
+      throw NoDictations(path: config.history)
     }
-    var output = text
-    if isatty(STDOUT_FILENO) != 0 {
-      output += "\n"
-    }
+    let output = isatty(STDOUT_FILENO) != 0 ? text + "\n" : text
     FileHandle.standardOutput.write(Data(output.utf8))
   }
 }
