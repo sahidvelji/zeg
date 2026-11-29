@@ -51,16 +51,27 @@ import ZegCore
     #expect(result.warnings.count == 1)
   }
 
-  @Test func dropsANonFiniteDuration() throws {
+  @Test(arguments: [Double.nan, .infinity, -2.5])
+  func dropsAnInvalidDuration(seconds: Double) throws {
     let (config, history) = try setUp()
     let result = finish(
       input: "hello",
       config: config,
       historyPath: history,
-      durationSeconds: .nan
+      durationSeconds: seconds
     )
     #expect(result.output == "hello")
-    #expect(result.warnings == ["ignoring duration nan; it must be a finite number"])
+    #expect(
+      result.warnings == [
+        "ignoring duration \(seconds); it must be a finite number of seconds, zero or more"
+      ])
     #expect(try !historyLines(history)[0].contains("duration_s"))
+  }
+
+  @Test func keepsAZeroDuration() throws {
+    let (config, history) = try setUp()
+    let result = finish(input: "hello", config: config, historyPath: history, durationSeconds: 0)
+    #expect(result.warnings.isEmpty)
+    #expect(try historyLines(history)[0].contains(#""duration_s":0"#))
   }
 }
