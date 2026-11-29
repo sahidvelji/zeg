@@ -29,7 +29,7 @@ import ZegCore
 
   @Test func appliesRulesSavesTheRecordAndReturnsTheText() throws {
     let (config, history) = try setUp()
-    let result = finish(
+    let result = try finish(
       input: "  I use dynamo db.\n", rules: try config.loadRules(), historyPath: history)
     #expect(result == FinishResult(output: "I use DynamoDB.", warnings: []))
     #expect(try historyLines(history).count == 1)
@@ -38,13 +38,14 @@ import ZegCore
   @Test(arguments: ["", "  \n\t"])
   func ignoresEmptyInput(input: String) throws {
     let (config, history) = try setUp()
-    #expect(finish(input: input, rules: try config.loadRules(), historyPath: history).output == nil)
+    #expect(
+      try finish(input: input, rules: try config.loadRules(), historyPath: history).output == nil)
     #expect(!FileManager.default.fileExists(atPath: history))
   }
 
   @Test func recordsTheRuleBehindEachReplacementAndThePlatform() throws {
     let (config, history) = try setUp()
-    _ = finish(
+    _ = try finish(
       input: "I use dynamo db.", rules: try config.loadRules(), historyPath: history,
       platform: testPlatform)
     let record = try onlyRecord(history)
@@ -52,7 +53,6 @@ import ZegCore
       record.replacements.map(\.rule) == [
         Rule(heard: "dynamo db", meant: "DynamoDB", regex: false, file: config.replacements[0])
       ])
-    #expect(record.warnings.isEmpty)
     #expect(record.zegVersion == "0.3.0")
     #expect(record.macOSVersion == "26.1.0")
     #expect(record.macOSBuild == "25B78")
@@ -60,7 +60,7 @@ import ZegCore
 
   @Test func recordsHowAJSONTranscriptWasHeard() throws {
     let (config, history) = try setUp(rules: "far gate\tFargate")
-    let result = finish(
+    let result = try finish(
       input: try testTranscript.jsonLine() + "\n", json: true, rules: try config.loadRules(),
       historyPath: history)
     #expect(result == FinishResult(output: "Deploy the Fargate service.", warnings: []))
@@ -76,7 +76,7 @@ import ZegCore
     let (config, history) = try setUp()
     var transcript = testTranscript
     transcript.engine = "dictationtranscriber"
-    _ = finish(
+    _ = try finish(
       input: try transcript.jsonLine(), json: true, rules: try config.loadRules(),
       historyPath: history)
     let record = try onlyRecord(history)
@@ -85,51 +85,15 @@ import ZegCore
     #expect(record.segments.map { Array($0.keys) } == ["dictationtranscriber"])
   }
 
-  @Test func dropsValuesOutsideTheirRange() throws {
+  @Test(arguments: [
+    "I use dynamo db.", #"{"text":"I use dynamo db.","engine":"speechtranscriber"}"#,
+  ])
+  func rejectsInputThatIsNotATranscript(input: String) throws {
     let (config, history) = try setUp()
-    var transcript = testTranscript
-    transcript.segments = [
-      Segment(
-        start: -1, end: 2,
-        words: [Word(text: "Deploy the Fargate service.", confidence: 1.5, start: -0.5, end: 2)])
-    ]
-    _ = finish(
-      input: try transcript.jsonLine(), json: true, rules: try config.loadRules(),
-      historyPath: history)
-    #expect(
-      try onlyRecord(history).segments == [
-        "speechtranscriber": [
-          Segment(
-            start: nil, end: 2, words: [Word(text: "Deploy the Fargate service.", end: 2)])
-        ]
-      ])
-  }
-
-  @Test func usesInputThatIsNotJSONAsPlainText() throws {
-    let (config, history) = try setUp()
-    let result = finish(
-      input: "I use dynamo db.", json: true, rules: try config.loadRules(), historyPath: history)
-    #expect(result.output == "I use DynamoDB.")
-    #expect(
-      result.warnings == [
-        "cannot read the input as zeg listen --json output; using it as plain text"
-      ])
-    let record = try onlyRecord(history)
-    #expect(record.warnings == result.warnings)
-    #expect(record.segments == nil)
-  }
-
-  @Test func keepsTheTextOfJSONThatIsNotATranscript() throws {
-    let (config, history) = try setUp()
-    let result = finish(
-      input: #"{"text":"I use dynamo db.","engine":"speechtranscriber"}"#, json: true,
-      rules: try config.loadRules(), historyPath: history)
-    #expect(result.output == "I use DynamoDB.")
-    #expect(
-      result.warnings == [
-        "the input is not a whole zeg listen --json transcript; keeping only its text"
-      ])
-    #expect(try onlyRecord(history).segments == nil)
+    #expect(throws: InvalidTranscript.self) {
+      try finish(input: input, json: true, rules: try config.loadRules(), historyPath: history)
+    }
+    #expect(!FileManager.default.fileExists(atPath: history))
   }
 
   @Test(arguments: [true, false])
@@ -138,7 +102,7 @@ import ZegCore
     var transcript = testTranscript
     transcript.text = "  "
     let input = emptyInput ? "\n" : try transcript.jsonLine()
-    let result = finish(
+    let result = try finish(
       input: input, json: true, rules: try config.loadRules(), historyPath: history)
     #expect(result == FinishResult(output: nil, warnings: []))
     #expect(!FileManager.default.fileExists(atPath: history))
@@ -147,13 +111,13 @@ import ZegCore
   @Test(arguments: ["", "  ", "\n"])
   func dropsAnEmptyApp(app: String) throws {
     let (config, history) = try setUp()
-    _ = finish(input: "hello", rules: try config.loadRules(), historyPath: history, app: app)
+    _ = try finish(input: "hello", rules: try config.loadRules(), historyPath: history, app: app)
     #expect(try onlyRecord(history).app == nil)
   }
 
   @Test func trimsTheApp() throws {
     let (config, history) = try setUp()
-    _ = finish(
+    _ = try finish(
       input: "hello", rules: try config.loadRules(), historyPath: history,
       app: " com.example.editor\n")
     #expect(try onlyRecord(history).app == "com.example.editor")
@@ -161,39 +125,17 @@ import ZegCore
 
   @Test func keepsTheTextWhenHistoryCantBeWritten() throws {
     let (config, _) = try setUp()
-    let result = finish(
+    let result = try finish(
       input: "I use dynamo db.", rules: try config.loadRules(),
       historyPath: "/dev/null/history.jsonl")
     #expect(result.output == "I use DynamoDB.")
     #expect(result.warnings.count == 1)
   }
 
-  @Test(arguments: [
-    (Double.nan, "nan"), (.infinity, "inf"), (-.infinity, "-inf"), (-2.5, "-2.5"),
-    (-Double.leastNonzeroMagnitude, "-5e-324"),
-  ])
-  func dropsAnInvalidDuration(seconds: Double, shown: String) throws {
-    let (config, history) = try setUp()
-    let result = finish(
-      input: "hello",
-      rules: try config.loadRules(),
-      historyPath: history,
-      durationSeconds: seconds
-    )
-    #expect(result.output == "hello")
-    #expect(
-      result.warnings == [
-        "ignoring duration \(shown); it must be a finite number of seconds, zero or more"
-      ])
-    let record = try onlyRecord(history)
-    #expect(record.durationSeconds == nil)
-    #expect(record.warnings == result.warnings)
-  }
-
   @Test(arguments: [0.0, -0.0])
   func recordsAZeroDurationAsZero(seconds: Double) throws {
     let (config, history) = try setUp()
-    let result = finish(
+    let result = try finish(
       input: "hello", rules: try config.loadRules(), historyPath: history, durationSeconds: seconds)
     #expect(result.warnings.isEmpty)
     #expect(try historyLines(history)[0].contains(#""duration_s":0,"#))
@@ -202,6 +144,6 @@ import ZegCore
   @Test func givesTheUnchangedTextOfPlainOrJSONInput() throws {
     #expect(unchangedText(of: "  I use dynamo db.\n") == "I use dynamo db.")
     #expect(unchangedText(of: try testTranscript.jsonLine(), json: true) == testTranscript.text)
-    #expect(unchangedText(of: "not json", json: true) == "not json")
+    #expect(unchangedText(of: "not json", json: true) == "")
   }
 }

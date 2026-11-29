@@ -164,7 +164,6 @@ The file holds text only, never audio,
 and is created readable by you alone.
 Each record keeps the raw and final text,
 every replacement with the rule that made it and that rule's file,
-any warnings, such as an ignored duration,
 and the zeg and macOS versions.
 With `zeg finish --json`, it also keeps the locale and microphones used,
 every word's confidence and timing,

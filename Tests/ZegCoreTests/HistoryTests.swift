@@ -13,7 +13,6 @@ let testPlatform = Platform(zegVersion: "0.3.0", macOSVersion: "26.1.0", macOSBu
       rules: rules,
       app: "com.example.editor",
       durationSeconds: 4.5,
-      warnings: ["a made-up warning"],
       platform: testPlatform,
       date: Date(timeIntervalSince1970: 1_800_000_000),
       timeZone: try #require(TimeZone(secondsFromGMT: -5 * 3600)),
@@ -27,7 +26,7 @@ let testPlatform = Platform(zegVersion: "0.3.0", macOSVersion: "26.1.0", macOSBu
         "macos_version":"26.1.0","outputs":{"speechtranscriber":"I use dynamo db daily."},\
         "primary":"speechtranscriber","replacements":[{"heard":"dynamo db","meant":"DynamoDB",\
         "rule":{"file":"r.tsv","heard":"dynamo db","meant":"DynamoDB","regex":false}}],\
-        "ts":"2027-01-15T03:00:00-05:00","warnings":["a made-up warning"],\
+        "ts":"2027-01-15T03:00:00-05:00",\
         "zeg_version":"0.3.0"}
         """
     )
@@ -56,7 +55,6 @@ let testPlatform = Platform(zegVersion: "0.3.0", macOSVersion: "26.1.0", macOSBu
     #expect(!line.contains("duration_s"))
     #expect(!line.contains("macos_build"))
     #expect(line.contains("\"replacements\":[]"))
-    #expect(line.contains("\"warnings\":[]"))
   }
 
   @Test func recordsTheRunningMacOS() throws {

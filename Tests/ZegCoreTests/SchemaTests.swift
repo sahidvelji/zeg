@@ -78,7 +78,6 @@ private func expectTypes(of object: [String: Any], match schema: [String: Any]) 
       rules: rules,
       app: full ? "com.example.editor" : nil,
       durationSeconds: full ? 4.5 : nil,
-      warnings: full ? ["a made-up warning"] : [],
       platform: platform
     ).jsonLine()
     return try #require(JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])
@@ -95,11 +94,7 @@ private func expectTypes(of object: [String: Any], match schema: [String: Any]) 
     let properties = try properties(schema("history-record.schema.json"))
     let full = try record(full: true)
     try expectTypes(of: full, match: schema("history-record.schema.json"))
-    let warningItems = try #require(properties["warnings"]?["items"] as? [String: Any])
-    for warning in try #require(full["warnings"] as? [Any]) {
-      #expect(warningItems["type"] as? String == jsonType(warning))
-    }
-    // finish drops a negative duration and keeps zero.
+    // zeg finish rejects a negative duration and keeps zero.
     #expect(properties["duration_s"]?["minimum"] as? Int == 0)
   }
 
