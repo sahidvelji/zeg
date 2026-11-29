@@ -20,6 +20,13 @@ steps {
     fix = "swift format --in-place {{ files }}"
   }
 
+  // Shell: the mise-tasks scripts, found by their shebang, and the bats tests.
+  // shfmt takes its indent from .editorconfig.
+  ["shellcheck"] = (Builtins.shellcheck) {
+    match_any = super.match_any!! + List(new FileSelector { glob = List("**/*.bats") })
+  }
+  ["shfmt"] = Builtins.shfmt
+
   // Data and docs
   ["tombi"] = Builtins.tombi
   ["tombi-format"] = Builtins.tombi_format

@@ -16,8 +16,8 @@ rather than calling `swift` or the linters directly.
 It needs no code signing or entitlements:
 the microphone permission belongs to the app that launches zeg
 (the terminal or Hammerspoon), not to zeg itself.
-`mise run smoke` builds, then runs that binary;
-extend it when a command gains something worth guarding.
+Tasks longer than a line are scripts in `mise-tasks/`,
+configured by their `#MISE` comments.
 
 ## Code layout
 
@@ -27,6 +27,18 @@ extend it when a command gains something worth guarding.
 - `Sources/zeg`: the command-line interface and the speech engine.
   CI has no microphone, so check `zeg listen` changes by hand:
   run it, speak a made-up sentence, and stop it with Ctrl-C.
+
+## Testing
+
+- Logic goes in ZegCore and is unit-tested with swift-testing:
+  `mise run test`.
+- The built binary is tested with bats in `test/zeg.bats`:
+  arguments, stdin and stdout, exit codes, files and completions.
+  `mise run smoke` builds, then runs them.
+  Write one `@test` per behaviour, working in its own `$BATS_TEST_TMPDIR`,
+  and add one when a command gains something worth guarding.
+- When logic starts piling up in `Sources/zeg`,
+  move it into ZegCore rather than testing it through the binary.
 
 ## Test data and privacy
 
