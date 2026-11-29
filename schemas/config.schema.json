@@ -16,7 +16,7 @@
       ]
     },
     "replacements": {
-      "description": "Replacement rule files, applied in order. Files that don't exist are skipped. ~user paths are not supported. Default: replacements.tsv in $XDG_CONFIG_HOME/zeg (~/.config/zeg).",
+      "description": "Replacement rule files, applied in order. Each path is absolute, starts with ~/ for the home directory, or is relative to the config file's directory; ~user paths are not supported. Files that don't exist are skipped. Default: replacements.tsv in $XDG_CONFIG_HOME/zeg (~/.config/zeg).",
       "type": "array",
       "items": {
         "type": "string",
@@ -29,7 +29,7 @@
       ]
     },
     "history": {
-      "description": "The history file zeg finish appends to. It must name a file, not a directory ending in /, and ~user paths are not supported. Default: $XDG_DATA_HOME/zeg/history.jsonl (~/.local/share/zeg/history.jsonl).",
+      "description": "The history file zeg finish appends to. The path is absolute, starts with ~/ for the home directory, or is relative to the config file's directory; ~user paths are not supported. It must name a file, not a directory ending in /. Default: $XDG_DATA_HOME/zeg/history.jsonl (~/.local/share/zeg/history.jsonl).",
       "type": "string",
       "pattern": "[^/]$",
       "not": {
