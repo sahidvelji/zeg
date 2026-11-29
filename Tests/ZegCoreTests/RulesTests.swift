@@ -78,11 +78,83 @@ private func rules(_ contents: String) throws -> RuleSet {
     )
   }
 
+  @Test(arguments: [
+    ("I use git. Hub is down", "I use git. Hub is down"),
+    ("Is it git? Hub, maybe", "Is it git? Hub, maybe"),
+    ("Try git! Hub", "Try git! Hub"),
+    ("Wait for git\u{2026} hub", "Wait for git\u{2026} hub"),
+    ("I use git, hub", "I use GitHub"),
+    ("I use git.hub", "I use GitHub"),
+  ])
+  func neverMatchesAcrossASentenceBreak(input: String, expected: String) throws {
+    let set = try rules("git hub\tGitHub")
+    #expect(set.apply(to: input).text == expected)
+  }
+
+  @Test func matchesAtTheStartOfASentence() throws {
+    let set = try rules("git hub\tGitHub")
+    #expect(set.apply(to: "Done. Git hub is up.").text == "Done. GitHub is up.")
+  }
+
+  @Test(arguments: [
+    ("deploy \u{1F680}dynamo db\u{1F680} now", "deploy \u{1F680}DynamoDB\u{1F680} now"),
+    ("\u{1F44D}\u{1F3FD}dynamo db", "\u{1F44D}\u{1F3FD}DynamoDB"),
+    ("dynamo\u{1F680}db", "DynamoDB"),
+  ])
+  func treatsEmojiAsPunctuation(input: String, expected: String) throws {
+    let set = try rules("dynamo db\tDynamoDB")
+    #expect(set.apply(to: input).text == expected)
+  }
+
   @Test func leavesTextWithoutMatchesUnchanged() throws {
     let set = try rules("far gate\tFargate")
     let result = set.apply(to: "Nothing to see here.")
     #expect(result.text == "Nothing to see here.")
     #expect(result.replacements.isEmpty)
+  }
+}
+
+@Suite struct DeletionTests {
+  @Test(arguments: [
+    ("I um think so", "I think so"),
+    ("So, um, I think so.", "So, I think so."),
+    ("Um, so we went.", "So we went."),
+    ("um, so we went.", "so we went."),
+    ("Done. Um, next one.", "Done. Next one."),
+    ("I think, um.", "I think."),
+    ("I think um", "I think"),
+    ("Done. Um. Next one.", "Done. Next one."),
+    ("Done. Um.", "Done."),
+    ("Um.", ""),
+    ("So, um, uh, I think.", "So, I think."),
+    ("Um, uh, so.", "So."),
+    ("Is it, um?", "Is it?"),
+  ])
+  func deletesThePhraseAndTidiesAroundIt(input: String, expected: String) throws {
+    let set = try rules(
+      """
+      um\t
+      uh\t
+      """
+    )
+    #expect(set.apply(to: input).text == expected)
+  }
+
+  @Test func capitalizesAReplacementThatNowStartsTheSentence() throws {
+    let set = try rules(
+      """
+      um\t
+      git hub\tgithub
+      """
+    )
+    #expect(set.apply(to: "Um, git hub is up.").text == "Github is up.")
+  }
+
+  @Test func recordsDeletions() throws {
+    let set = try rules("you know\t")
+    let result = set.apply(to: "It was, you know, fine.")
+    #expect(result.text == "It was, fine.")
+    #expect(result.replacements == [Replacement(heard: "you know", meant: "")])
   }
 }
 
@@ -114,6 +186,22 @@ private func rules(_ contents: String) throws -> RuleSet {
     #expect(set.apply(to: "up two percent").text == "up 2 percent sign")
   }
 
+  @Test func keepsSpacesInBothColumns() throws {
+    let set = try rules(" dash \t-\tregex")
+    #expect(set.apply(to: "pre dash commit").text == "pre-commit")
+    #expect(set.apply(to: "dash").text == "dash")
+  }
+
+  @Test func deletesExactlyWhatMatched() throws {
+    let set = try rules("\\s*\\bbasically\\b,?\t\tregex")
+    #expect(set.apply(to: "It is, basically, done.").text == "It is, done.")
+  }
+
+  @Test func matchesAnEscapedLeadingHash() throws {
+    let set = try rules("\\#(\\d+)\tissue $1\tregex")
+    #expect(set.apply(to: "see #12").text == "see issue 12")
+  }
+
   @Test func runsInFileOrder() throws {
     let set = try rules(
       """
@@ -136,6 +224,11 @@ private func rules(_ contents: String) throws -> RuleSet {
       """
     )
     #expect(set.apply(to: "sqs").text == "SQS")
+  }
+
+  @Test func readsALeadingHashAsAComment() throws {
+    let set = try rules("#tag\tTag")
+    #expect(set.apply(to: "tag").text == "tag")
   }
 
   @Test func acceptsWindowsLineEndingsAndAByteOrderMark() throws {
@@ -166,7 +259,8 @@ private func rules(_ contents: String) throws -> RuleSet {
     ("only one column", 1, "expected heard<TAB>meant or heard<TAB>meant<TAB>regex"),
     ("a\tb\tc\td", 1, "expected heard<TAB>meant or heard<TAB>meant<TAB>regex"),
     ("\tmeant", 1, "heard is empty"),
-    ("heard\t", 1, "meant is empty"),
+    ("\tx\tregex", 1, "heard is empty"),
+    ("git. hub\tGitHub", 1, "heard spans a sentence break, so it can never match"),
     ("...\tdots", 1, "heard has no words"),
     ("a\tb\tglob", 1, "unknown rule type \"glob\"; the third column can only be \"regex\""),
     ("# ok\n(unclosed\tx\tregex", 2, "invalid regex: (unclosed"),

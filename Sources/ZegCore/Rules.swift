@@ -38,9 +38,14 @@ package struct RuleError: Error, Equatable, CustomStringConvertible {
 ///
 /// Phrase rules match whole words, ignoring case and punctuation,
 /// in a single left-to-right pass where the longest phrase starting at a word wins.
+/// A match never spans a sentence break: `.`, `?`, `!` or `…` followed by whitespace.
 /// Punctuation inside a match is dropped; punctuation around it is kept.
+/// An empty `meant` deletes the phrase and tidies the punctuation and spacing around it.
+///
 /// Regex rules then run in file order on the result, ignoring case;
 /// `$1` in `meant` inserts the first capture group.
+/// Their columns are used exactly as written, including spaces,
+/// and an empty `meant` deletes only what the regex matched.
 /// When two rules have the same `heard`, the later one wins.
 package struct RuleSet {
   private struct PhraseRule {
@@ -127,6 +132,7 @@ package struct RuleSet {
       RuleError(source: location.source, line: location.line, reason: reason)
     }
 
+    // A regex that must start with "#" can escape it as "\#".
     let trimmed = line.trimmingCharacters(in: .whitespaces)
     guard !trimmed.isEmpty, !trimmed.hasPrefix("#") else { return nil }
 
@@ -134,17 +140,23 @@ package struct RuleSet {
     guard columns.count == 2 || columns.count == 3 else {
       throw fail("expected heard<TAB>meant or heard<TAB>meant<TAB>regex")
     }
-    let heard = columns[0].trimmingCharacters(in: .whitespaces)
-    let meant = columns[1].trimmingCharacters(in: .whitespaces)
-    guard !heard.isEmpty else { throw fail("heard is empty") }
-    guard !meant.isEmpty else { throw fail("meant is empty") }
 
     guard columns.count == 3 else {
-      let words = words(in: heard).map(\.normalized)
+      let heard = columns[0].trimmingCharacters(in: .whitespaces)
+      let meant = columns[1].trimmingCharacters(in: .whitespaces)
+      guard !heard.isEmpty else { throw fail("heard is empty") }
+      let words = words(in: heard)
       guard !words.isEmpty else { throw fail("heard has no words") }
-      return .phrase(PhraseRule(words: words, meant: meant))
+      guard !words.dropFirst().contains(where: \.startsSentence) else {
+        throw fail("heard spans a sentence break, so it can never match")
+      }
+      return .phrase(PhraseRule(words: words.map(\.normalized), meant: meant))
     }
 
+    // Spaces in a regex rule are significant, so its columns are not trimmed.
+    let heard = columns[0]
+    let meant = columns[1]
+    guard !heard.isEmpty else { throw fail("heard is empty") }
     let kind = columns[2].trimmingCharacters(in: .whitespaces)
     guard !kind.isEmpty else {
       throw fail("the third column is empty; remove the trailing tab or write \"regex\"")
@@ -195,33 +207,49 @@ package struct RuleSet {
   private struct Word {
     let range: Range<String.Index>
     let normalized: String
+    /// Whether this is the first word or follows a sentence break.
+    let startsSentence: Bool
   }
 
   /// Splits `text` into words: runs of letters, digits and apostrophes,
   /// without apostrophes at either end, so quoted phrases still match.
   private static func words(in text: String) -> [Word] {
-    var words: [Word] = []
+    var ranges: [Range<String.Index>] = []
     var start: String.Index?
     for index in text.indices {
       let character = text[index]
       let isWordCharacter =
-        character.isLetter || character.isNumber || character == "'"
-        || character == "\u{2019}"
+        character.isLetter || character.isNumber || isApostrophe(character)
       if isWordCharacter {
         if start == nil { start = index }
       } else if let wordStart = start {
-        words += word(in: text, range: wordStart..<index).map { [$0] } ?? []
+        ranges += trimmingApostrophes(wordStart..<index, in: text).map { [$0] } ?? []
         start = nil
       }
     }
     if let wordStart = start {
-      words += word(in: text, range: wordStart..<text.endIndex).map { [$0] } ?? []
+      ranges += trimmingApostrophes(wordStart..<text.endIndex, in: text).map { [$0] } ?? []
     }
-    return words
+
+    var previousEnd: String.Index?
+    return ranges.map { range in
+      defer { previousEnd = range.upperBound }
+      return Word(
+        range: range,
+        normalized: text[range].lowercased().replacingOccurrences(of: "\u{2019}", with: "'"),
+        startsSentence: previousEnd.map { isSentenceBreak(text[$0..<range.lowerBound]) } ?? true
+      )
+    }
   }
 
-  private static func word(in text: String, range: Range<String.Index>) -> Word? {
-    let isApostrophe: (Character) -> Bool = { $0 == "'" || $0 == "\u{2019}" }
+  private static func isApostrophe(_ character: Character) -> Bool {
+    character == "'" || character == "\u{2019}"
+  }
+
+  private static func trimmingApostrophes(
+    _ range: Range<String.Index>,
+    in text: String
+  ) -> Range<String.Index>? {
     var range = range
     while !range.isEmpty, isApostrophe(text[range.lowerBound]) {
       range = text.index(after: range.lowerBound)..<range.upperBound
@@ -229,9 +257,17 @@ package struct RuleSet {
     while !range.isEmpty, isApostrophe(text[text.index(before: range.upperBound)]) {
       range = range.lowerBound..<text.index(before: range.upperBound)
     }
-    guard !range.isEmpty else { return nil }
-    let normalized = text[range].lowercased().replacingOccurrences(of: "\u{2019}", with: "'")
-    return Word(range: range, normalized: normalized)
+    return range.isEmpty ? nil : range
+  }
+
+  /// Whether the text between two words ends a sentence, as in "done. Next".
+  /// A terminator without whitespace, as in "node.js", is not a break.
+  private static func isSentenceBreak(_ gap: Substring) -> Bool {
+    gap.contains(where: isSentenceTerminator) && gap.contains(where: \.isWhitespace)
+  }
+
+  private static func isSentenceTerminator(_ character: Character) -> Bool {
+    ".?!\u{2026}".contains(character)
   }
 
   private func applyPhrases(to text: String, recording replacements: inout [Replacement]) -> String
@@ -239,21 +275,59 @@ package struct RuleSet {
     let words = Self.words(in: text)
     var result = ""
     var copiedUpTo = text.startIndex
+    // Set when a deletion removed the capitalized first word of a sentence.
+    var capitalizeNext = false
+
+    func append(_ chunk: some StringProtocol) {
+      guard capitalizeNext, let first = chunk.first else {
+        result += chunk
+        return
+      }
+      result += first.uppercased() + chunk.dropFirst()
+      capitalizeNext = false
+    }
+
     var index = 0
     while index < words.count {
       guard let rule = longestMatch(in: words, at: index) else {
         index += 1
         continue
       }
+      let first = words[index]
       let end = index + rule.words.count - 1
-      let span = words[index].range.lowerBound..<words[end].range.upperBound
-      result += text[copiedUpTo..<span.lowerBound]
-      result += rule.meant
+      let span = first.range.lowerBound..<words[end].range.upperBound
       replacements.append(Replacement(heard: String(text[span]), meant: rule.meant))
+      append(text[copiedUpTo..<span.lowerBound])
       copiedUpTo = span.upperBound
       index = end + 1
+
+      guard rule.meant.isEmpty else {
+        append(rule.meant)
+        continue
+      }
+
+      // Deleting: decide which gap next to the phrase goes with it.
+      let next = words.indices.contains(index) ? words[index] : nil
+      let following = text[span.upperBound..<(next?.range.lowerBound ?? text.endIndex)]
+      let endsSentence = following.contains(where: Self.isSentenceTerminator)
+      if let next, !endsSentence {
+        // "So, um, I think" → "So, I think"; "Um, so" → "So".
+        copiedUpTo = next.range.lowerBound
+        if first.startsSentence, text[span].first?.isUppercase == true { capitalizeNext = true }
+      } else if first.startsSentence {
+        // The phrase is a whole sentence: "Done. Um. Next" → "Done. Next".
+        copiedUpTo = next?.range.lowerBound ?? text.endIndex
+        while next == nil, result.last?.isWhitespace == true {
+          result.removeLast()
+        }
+      } else {
+        // "I think, um." → "I think."
+        while let last = result.last, last.isWhitespace || last == "," {
+          result.removeLast()
+        }
+      }
     }
-    result += text[copiedUpTo...]
+    append(text[copiedUpTo...])
     return result
   }
 
@@ -261,6 +335,7 @@ package struct RuleSet {
     phrases[words[index].normalized]?.first { rule in
       index + rule.words.count <= words.count
         && zip(rule.words, words[index...]).allSatisfy { $0 == $1.normalized }
+        && !words[index...].prefix(rule.words.count).dropFirst().contains(where: \.startsSentence)
     }
   }
 
