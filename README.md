@@ -30,8 +30,10 @@ Early development.
   If there is no history file, or it holds no dictations,
   it says so on stderr and exits with status 1,
   as it does when the file can't be read or its newest record is malformed.
-  A problem in the config or in `--history` is an error too,
-  so it never reads a history file that wasn't meant.
+  So that it never reads a history file that wasn't meant,
+  an invalid `--history`, a config file that can't be read,
+  or an invalid `history` setting is an error too;
+  other mistakes in the config are only warnings.
 
 Planned:
 

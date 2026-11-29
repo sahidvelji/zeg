@@ -13,8 +13,9 @@ struct HistoryCommand: ParsableCommand {
       Only the end of the history file is read. If the history file is missing or \
       holds no dictations, zeg says so on stderr and exits with status 1, as it does \
       when the file can't be read or its newest record is malformed. So that it never \
-      reads a history file that wasn't meant, a problem in the config or in --history \
-      is an error too; the config isn't read when --history is given.
+      reads a history file that wasn't meant, an invalid --history, a config file that \
+      can't be read, or an invalid `history` setting is an error too; other mistakes \
+      in the config are warnings, and the config isn't read when --history is given.
       """
   )
 

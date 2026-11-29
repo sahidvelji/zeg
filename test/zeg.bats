@@ -208,6 +208,32 @@ EOF
   [[ "$stderr" == *"missing.toml: no such file"* ]]
 }
 
+@test "zeg history --last fails on an invalid history setting" {
+  printf 'history = 5\n' >config.toml
+  run --separate-stderr "$zeg" history --config config.toml --last
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+  [[ "$stderr" == *"history must be a string"* ]]
+}
+
+@test "zeg history --last only warns about other config mistakes" {
+  "$zeg" finish --config config.toml <<<'A made-up line.' >/dev/null
+  printf 'replacements = ["rules.tsv"]\nhistory = "history.jsonl"\nlocal = "en"\n' >config.toml
+  run --separate-stderr "$zeg" history --config config.toml --last
+  [ "$status" -eq 0 ]
+  [ "$output" = "A made-up line." ]
+  [[ "$stderr" == *'unknown key "local"'* ]]
+}
+
+@test "zeg history --last with --history doesn't read the config" {
+  "$zeg" finish --config config.toml --history other.jsonl <<<'A made-up line.' >/dev/null
+  printf 'not toml [\n' >config.toml
+  run --separate-stderr "$zeg" history --config config.toml --history other.jsonl --last
+  [ "$status" -eq 0 ]
+  [ "$output" = "A made-up line." ]
+  [ -z "$stderr" ]
+}
+
 @test "zeg history without --last is a usage error" {
   run --separate-stderr "$zeg" history --config config.toml
   [ "$status" -eq 64 ]

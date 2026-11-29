@@ -7,10 +7,14 @@ package struct ConfigError: Error, Equatable, CustomStringConvertible {
   package let path: String
   /// What is wrong with it.
   package let reason: String
+  /// The setting the problem is in, or nil for a problem with the whole file,
+  /// such as a missing file or invalid TOML.
+  package let setting: String?
 
-  package init(path: String, reason: String) {
+  package init(path: String, reason: String, setting: String? = nil) {
     self.path = path
     self.reason = reason
+    self.setting = setting
   }
 
   package var description: String { "\(path): \(reason)" }
@@ -121,10 +125,12 @@ package struct Config: Equatable, Sendable {
     let paths = Paths(environment: environment)
     let directory = (path as NSString).deletingLastPathComponent
     var config = defaults(environment: environment)
-    func fail(_ reason: String) -> ConfigError { ConfigError(path: path, reason: reason) }
+    func fail(_ reason: String, setting: String? = nil) -> ConfigError {
+      ConfigError(path: path, reason: reason, setting: setting)
+    }
     func resolve(_ value: String, key: String) throws -> String {
       guard let resolved = paths.resolve(value, relativeTo: directory) else {
-        throw fail("\(key): \(Paths.unsupportedHomeReason)")
+        throw fail("\(key): \(Paths.unsupportedHomeReason)", setting: key)
       }
       return resolved
     }
@@ -138,7 +144,10 @@ package struct Config: Equatable, Sendable {
     }
 
     for unknown in table.keys.sorted() where !keys.contains(unknown) {
-      try report(fail("unknown key \"\(unknown)\"; expected \(keys.joined(separator: ", "))"))
+      try report(
+        fail(
+          "unknown key \"\(unknown)\"; expected \(keys.joined(separator: ", "))",
+          setting: unknown))
     }
 
     /// Reads one setting, reporting a problem as `typeError` unless it's more specific.
@@ -153,7 +162,7 @@ package struct Config: Equatable, Sendable {
       } catch let error as ConfigError {
         try report(error)
       } catch {
-        try report(fail(typeError))
+        try report(fail(typeError, setting: key))
       }
       return nil
     }
@@ -183,7 +192,7 @@ package struct Config: Equatable, Sendable {
       {
         let history = try table.string(forKey: "history")
         guard !history.hasSuffix("/") else {
-          throw fail("history must be a file, not a directory")
+          throw fail("history must be a file, not a directory", setting: "history")
         }
         return try resolve(history, key: "history")
       })

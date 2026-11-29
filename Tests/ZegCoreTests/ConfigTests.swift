@@ -68,7 +68,8 @@ private func write(_ contents: String, to path: String) throws {
     #expect(
       throws: ConfigError(
         path: "/c/config.toml",
-        reason: "unknown key \"replacement\"; expected locale, replacements, history"
+        reason: "unknown key \"replacement\"; expected locale, replacements, history",
+        setting: "replacement"
       )
     ) {
       try Config.parse("replacement = []", path: "/c/config.toml", environment: ["HOME": "/h"])
@@ -76,23 +77,24 @@ private func write(_ contents: String, to path: String) throws {
   }
 
   @Test(arguments: [
-    ("locale = 5", "locale must be a string"),
-    ("locale = {a = 1}", "locale must be a string"),
-    ("history.x = \"a\"", "history must be a string"),
-    ("replacements = \"one.tsv\"", "replacements must be an array of strings"),
-    ("replacements = [1]", "replacements must be an array of strings"),
-    ("[replacements]\na = 1", "replacements must be an array of strings"),
+    ("locale = 5", "locale", "locale must be a string"),
+    ("locale = {a = 1}", "locale", "locale must be a string"),
+    ("history.x = \"a\"", "history", "history must be a string"),
+    ("replacements = \"one.tsv\"", "replacements", "replacements must be an array of strings"),
+    ("replacements = [1]", "replacements", "replacements must be an array of strings"),
+    ("[replacements]\na = 1", "replacements", "replacements must be an array of strings"),
   ])
-  func explainsValuesOfTheWrongType(text: String, reason: String) {
-    #expect(throws: ConfigError(path: "/c/config.toml", reason: reason)) {
+  func explainsValuesOfTheWrongType(text: String, setting: String, reason: String) {
+    #expect(throws: ConfigError(path: "/c/config.toml", reason: reason, setting: setting)) {
       try Config.parse(text, path: "/c/config.toml", environment: ["HOME": "/h"])
     }
   }
 
-  @Test func rejectsInvalidTOML() {
-    #expect(throws: ConfigError.self) {
+  @Test func rejectsInvalidTOMLAsAProblemWithTheWholeFile() throws {
+    let error = try #require(throws: ConfigError.self) {
       try Config.parse("history = [", path: "/c/config.toml", environment: ["HOME": "/h"])
     }
+    #expect(error.setting == nil)
   }
 
   @Test func leniencyKeepsGoodSettingsAndReportsBadOnes() throws {
@@ -130,7 +132,8 @@ private func write(_ contents: String, to path: String) throws {
     #expect(
       throws: ConfigError(
         path: "/c/config.toml",
-        reason: "history: ~user paths are not supported; use ~/ or an absolute path"
+        reason: "history: ~user paths are not supported; use ~/ or an absolute path",
+        setting: "history"
       )
     ) {
       try Config.parse(
@@ -140,7 +143,9 @@ private func write(_ contents: String, to path: String) throws {
 
   @Test func rejectsAHistoryDirectory() {
     #expect(
-      throws: ConfigError(path: "/c/config.toml", reason: "history must be a file, not a directory")
+      throws: ConfigError(
+        path: "/c/config.toml", reason: "history must be a file, not a directory",
+        setting: "history")
     ) {
       try Config.parse("history = \"logs/\"", path: "/c/config.toml", environment: ["HOME": "/h"])
     }

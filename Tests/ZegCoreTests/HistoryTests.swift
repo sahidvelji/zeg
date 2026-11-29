@@ -81,7 +81,10 @@ private func temporaryPath() -> String {
     try history.append(HistoryRecord(raw: "first", rules: rules))
     try history.append(HistoryRecord(raw: "second", rules: rules))
 
-    let lines = try String(contentsOfFile: path, encoding: .utf8).split(separator: "\n")
+    let contents = try String(contentsOfFile: path, encoding: .utf8)
+    #expect(!contents.contains("\n\n"))
+    #expect(contents.hasSuffix("}\n"))
+    let lines = contents.split(separator: "\n")
     let decoded = try lines.map {
       try JSONDecoder().decode(HistoryRecord.self, from: Data($0.utf8))
     }
@@ -222,9 +225,11 @@ extension HistoryFileTests {
     let history = try history(#"{"final":"pasted"}"# + "\n" + #"{"final":"cut sh"#)
     try history.append(HistoryRecord(raw: "A made-up line.", rules: try RuleSet(files: [])))
     #expect(try history.newestFinal() == "A made-up line.")
-    let lines = try String(contentsOfFile: history.path, encoding: .utf8).split(separator: "\n")
-    #expect(lines.count == 3)
+    let lines = try String(contentsOfFile: history.path, encoding: .utf8)
+      .split(separator: "\n", omittingEmptySubsequences: false)
+    #expect(lines.count == 4)
     #expect(lines[1] == #"{"final":"cut sh"#)
+    #expect(lines[3] == "")
   }
 
   @Test func isNilWhenTheOnlyLineWasCutShort() throws {

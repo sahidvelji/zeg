@@ -148,21 +148,28 @@ package struct History: Sendable {
     )
 
     var line = Array((try record.jsonLine() + "\n").utf8)
-    let fd = open(path, O_RDWR | O_APPEND | O_CREAT | O_CLOEXEC, 0o600)
+    // Read access is only for checking the last byte; a file that can't be read
+    // is still written to, and its mode repaired below.
+    var fd = open(path, O_RDWR | O_APPEND | O_CREAT | O_CLOEXEC, 0o600)
+    let canRead = fd >= 0
+    if !canRead, errno == EACCES {
+      fd = open(path, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0o600)
+    }
     guard fd >= 0 else { throw HistoryError.cannotOpen(path, errno) }
     defer { close(fd) }
     // Keep the file private even if it was created with a looser mode.
     fchmod(fd, 0o600)
+    // Another zeg appending at the same moment waits, so a failed write
+    // truncates only this record. The lock is released when fd is closed.
+    while flock(fd, LOCK_EX) != 0, errno == EINTR {}
 
     var status = stat()
     guard fstat(fd, &status) == 0 else { throw HistoryError.cannotWrite(path, errno) }
     // A crash can leave a last line with no line break; start a new line
-    // so the record isn't glued onto it.
+    // so the record isn't glued onto it. If the last byte can't be read,
+    // start one anyway: readers skip blank lines.
     if status.st_size > 0 {
-      var lastByte: UInt8 = 0
-      guard pread(fd, &lastByte, 1, status.st_size - 1) == 1 else {
-        throw HistoryError.cannotRead(path, errno)
-      }
+      let lastByte = canRead ? try? readBytes(1, at: status.st_size - 1, from: fd).first : nil
       if lastByte != UInt8(ascii: "\n") { line.insert(UInt8(ascii: "\n"), at: 0) }
     }
     do {
