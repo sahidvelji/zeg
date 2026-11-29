@@ -10,6 +10,9 @@ import ZegCore
 /// The pipe the SIGINT handler writes to; a C signal handler can't capture context.
 nonisolated(unsafe) private var stopRequestWriteFD: Int32 = -1
 
+/// The terminal settings to put back on exit, read by the SIGTERM handler.
+nonisolated(unsafe) private var originalTerminal: termios?
+
 struct Listen: AsyncParsableCommand {
   static let configuration = CommandConfiguration(
     abstract: "Transcribe the microphone until interrupted, then print the text.",
@@ -84,7 +87,8 @@ struct Listen: AsyncParsableCommand {
     try capture.start()
     try await analyzer.start(inputSequence: inputSequence)
 
-    let terminal = Terminal.hideControlCharacterEcho()
+    Terminal.hideControlCharacterEcho()
+    defer { Terminal.restore() }
     if isatty(STDERR_FILENO) != 0 {
       printError("Listening… Press Ctrl-C to stop.")
     }
@@ -93,7 +97,7 @@ struct Listen: AsyncParsableCommand {
     for await _ in stopRequests { break }
     // A second Ctrl-C kills zeg, in case finishing ever hangs.
     signal(SIGINT, SIG_DFL)
-    terminal.restore()
+    Terminal.restore()
     capture.stop()
     try await analyzer.finalizeAndFinishThroughEndOfInput()
 
@@ -167,6 +171,7 @@ struct Listen: AsyncParsableCommand {
     )
     source.setEventHandler {
       printError("zeg: the process that started zeg exited; stopping")
+      Terminal.restore()
       _exit(EXIT_FAILURE)
     }
     source.resume()
@@ -208,8 +213,17 @@ struct Listen: AsyncParsableCommand {
         try? await Task.sleep(for: .milliseconds(200))
       }
     }
-    defer { reporter.cancel() }
-    try await request.downloadAndInstall()
+    do {
+      try await request.downloadAndInstall()
+    } catch {
+      // End the progress line so the error starts on a line of its own.
+      reporter.cancel()
+      await reporter.value
+      if showProgress { printError("") }
+      throw error
+    }
+    reporter.cancel()
+    await reporter.value
     if showProgress {
       printError("\rDownloading speech model… done")
     }
@@ -240,22 +254,30 @@ enum ListenError: Error, LocalizedError {
   }
 }
 
-/// Stops the terminal from echoing `^C` when Ctrl-C is pressed.
-struct Terminal: Sendable {
-  private let original: termios?
-
-  static func hideControlCharacterEcho() -> Terminal {
-    guard isatty(STDIN_FILENO) != 0 else { return Terminal(original: nil) }
+/// Stops the terminal from echoing `^C` when Ctrl-C is pressed,
+/// and puts the setting back however zeg exits, short of SIGKILL.
+///
+/// A caseless enum is a namespace, like a Go package: it can't be instantiated.
+enum Terminal {
+  static func hideControlCharacterEcho() {
+    guard isatty(STDIN_FILENO) != 0 else { return }
     var original = termios()
-    tcgetattr(STDIN_FILENO, &original)
+    guard tcgetattr(STDIN_FILENO, &original) == 0 else { return }
+    originalTerminal = original
+    // SIGTERM still exits at once, but restores the terminal first.
+    signal(SIGTERM) { _ in
+      Terminal.restore()
+      signal(SIGTERM, SIG_DFL)
+      raise(SIGTERM)
+    }
     var quiet = original
     quiet.c_lflag &= ~tcflag_t(ECHOCTL)
     tcsetattr(STDIN_FILENO, TCSANOW, &quiet)
-    return Terminal(original: original)
   }
 
-  func restore() {
-    guard var original else { return }
+  /// Restores the saved settings; safe to call from a signal handler, and more than once.
+  static func restore() {
+    guard var original = originalTerminal else { return }
     tcsetattr(STDIN_FILENO, TCSANOW, &original)
   }
 }
