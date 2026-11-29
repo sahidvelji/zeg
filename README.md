@@ -150,7 +150,7 @@ Saying "Thanks for the help. Sign off" then gives
 "Thanks for the help. Cheers," and "The team" on two lines.
 Write `\\` for a backslash and `\$` for a dollar sign;
 any other backslash is an error,
-and so stops the rule file from loading.
+which zeg warns about and then applies no replacement rules until it is fixed.
 
 ## History
 
