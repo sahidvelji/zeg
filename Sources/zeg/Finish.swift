@@ -9,9 +9,10 @@ struct Finish: AsyncParsableCommand {
       Reads raw text from stdin, such as the output of `zeg listen`, applies the \
       replacement rules from the config, appends a history record, and only then \
       prints the result with no trailing newline (unless stdout is a terminal). \
-      Empty input prints nothing and saves nothing. If the config, rules or history \
-      can't be used, zeg warns on stderr and still prints the text, so a dictation is \
-      never lost.
+      Empty input prints nothing and saves nothing. If the config, a rule file or \
+      --history has a mistake, zeg prints the text unchanged, saves nothing, and exits \
+      with an error, so the dictation can still be pasted. If only the history file \
+      can't be written, zeg warns on stderr and prints the text.
 
       With --json, stdin is the output of `zeg listen --json`, and the history record \
       also keeps the locale, microphones, every word's confidence and timing, and \
@@ -48,25 +49,25 @@ struct Finish: AsyncParsableCommand {
       signal(SIGINT, SIG_IGN)
     }
     let input = String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self)
-    let (config, configWarnings) = options.load()
-
-    var historyPath = config.history
-    if let history {
-      do {
-        historyPath = try Config.resolve(
-          argument: history,
-          environment: ProcessInfo.processInfo.environment
-        )
-      } catch {
-        printError("warning: \(error); using \(historyPath)")
-      }
+    let rules: RuleSet
+    let historyPath: String
+    do {
+      let config = try options.load()
+      rules = try config.loadRules()
+      historyPath =
+        try history.map {
+          try Config.resolve(argument: $0, environment: ProcessInfo.processInfo.environment)
+        } ?? config.history
+    } catch {
+      // Print the dictation unchanged, so it can still be pasted, then fail.
+      write(unchangedText(of: input, json: json))
+      throw error
     }
 
     let result = ZegCore.finish(
       input: input,
       json: json,
-      config: config,
-      configWarnings: configWarnings,
+      rules: rules,
       historyPath: historyPath,
       app: app,
       durationSeconds: duration
@@ -74,10 +75,13 @@ struct Finish: AsyncParsableCommand {
     for warning in result.warnings {
       printError("warning: \(warning)")
     }
-    guard var output = result.output else { return }
-    if isatty(STDOUT_FILENO) != 0 {
-      output += "\n"
-    }
+    if let output = result.output { write(output) }
+  }
+
+  /// Prints `text` with no trailing newline, unless stdout is a terminal.
+  private func write(_ text: String) {
+    guard !text.isEmpty else { return }
+    let output = isatty(STDOUT_FILENO) != 0 ? text + "\n" : text
     FileHandle.standardOutput.write(Data(output.utf8))
   }
 }

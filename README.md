@@ -75,7 +75,7 @@ or the file given with `--config`.
 Every setting is optional; these are the defaults:
 
 ```toml
-locale = "en-CA"  # BCP 47 tag; falls back to en-US if unsupported
+locale = "en-CA"  # BCP 47 tag; an unsupported locale is an error
 replacements = ["replacements.tsv"]  # rule files, applied in order
 history = "~/.local/share/zeg/history.jsonl"
 ```
@@ -85,9 +85,12 @@ so by default the rule file is `~/.config/zeg/replacements.tsv`,
 next to `config.toml`.
 Rule files that don't exist are skipped,
 so one config works on machines with different rule files.
-A mistake in the config, such as an unknown key or a value of the wrong type,
-prints a warning and uses that setting's default,
-so it never stops a dictation.
+A mistake in the config or a rule file,
+such as an unknown key, a value of the wrong type or a line without a tab,
+is an error that names the file:
+`zeg listen` stops before recording,
+and `zeg finish` prints the text unchanged, saves nothing,
+and exits with status 1, so the dictation can still be pasted.
 
 [`schemas/config.schema.json`](schemas/config.schema.json) describes the file.
 Editors and linters that read JSON Schema for TOML,
@@ -107,6 +110,7 @@ blank lines and lines starting with `#` are skipped.
 
 ```tsv
 dynamo db	DynamoDB
+dot md	.md
 you know	
 version (\d+) point (\d+)	v$1.$2	regex
 ```
@@ -149,8 +153,7 @@ sign off	Cheers,\nThe team
 Saying "Thanks for the help. Sign off" then gives
 "Thanks for the help. Cheers," and "The team" on two lines.
 Write `\\` for a backslash and `\$` for a dollar sign;
-any other backslash is an error,
-which zeg warns about and then applies no replacement rules until it is fixed.
+any other backslash is an error, like any other mistake in a rule file.
 
 ## History
 
@@ -161,7 +164,7 @@ The file holds text only, never audio,
 and is created readable by you alone.
 Each record keeps the raw and final text,
 every replacement with the rule that made it and that rule's file,
-any warnings, such as a rule file that failed to load,
+any warnings, such as an ignored duration,
 and the zeg and macOS versions.
 With `zeg finish --json`, it also keeps the locale and microphones used,
 every word's confidence and timing,

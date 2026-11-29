@@ -7,7 +7,7 @@
   "additionalProperties": false,
   "properties": {
     "locale": {
-      "description": "The locale to transcribe, as a BCP 47 tag. zeg falls back to en-US if the speech model doesn't support it.",
+      "description": "The locale to transcribe, as a BCP 47 tag. A locale the speech model doesn't support is an error.",
       "type": "string",
       "default": "en-CA",
       "examples": [

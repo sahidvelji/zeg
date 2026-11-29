@@ -3,6 +3,8 @@
 # files and completions. `mise run smoke` builds zeg, then runs these.
 # History records are checked with jq, which macOS ships in /usr/bin.
 
+bats_require_minimum_version 1.5.0
+
 setup() {
   zeg="$BATS_TEST_DIRNAME/../.build/release/zeg"
   # Each test gets its own config, rules and history,
@@ -109,18 +111,39 @@ completion_offers_every_subcommand() {
   newest_record_matches '.final == "A made-up line." and (has("app") | not)'
 }
 
-@test "zeg finish records an unknown config key as a warning" {
+@test "zeg finish fails on an unknown config key, printing the text unchanged" {
   printf 'replacements = ["rules.tsv"]\nhistory = "history.jsonl"\nbogus = 1\n' >config.toml
-  run "$zeg" finish --config config.toml <<<'A made-up line.'
-  [ "$status" -eq 0 ]
-  newest_record_matches 'any(.warnings[]; contains("unknown key \"bogus\"") and endswith("using the default instead"))'
+  run --separate-stderr "$zeg" finish --config config.toml <<<'I use dynamo db daily.'
+  [ "$status" -eq 1 ]
+  [ "$output" = "I use dynamo db daily." ]
+  [ ! -e history.jsonl ]
+  [[ "$stderr" == *'unknown key "bogus"'* ]]
 }
 
-@test "zeg finish records a broken rule file as a warning" {
+@test "zeg finish fails on a broken rule file, printing the text unchanged" {
   printf 'no tab here\n' >rules.tsv
-  run "$zeg" finish --config config.toml <<<'A made-up line.'
-  [ "$status" -eq 0 ]
-  newest_record_matches '.final == "A made-up line." and any(.warnings[]; contains("applying no replacement rules"))'
+  run --separate-stderr "$zeg" finish --config config.toml <<<'I use dynamo db daily.'
+  [ "$status" -eq 1 ]
+  [ "$output" = "I use dynamo db daily." ]
+  [ ! -e history.jsonl ]
+  [[ "$stderr" == *"rules.tsv:1:"* ]]
+}
+
+@test "zeg finish fails on a directory given to --history, printing the text unchanged" {
+  run --separate-stderr "$zeg" finish --config config.toml --history logs/ <<<'I use dynamo db daily.'
+  [ "$status" -eq 1 ]
+  [ "$output" = "I use dynamo db daily." ]
+  [ ! -e logs ]
+  [[ "$stderr" == *"must be a file, not a directory"* ]]
+}
+
+@test "zeg finish fails on an invalid --history, printing the text unchanged" {
+  run --separate-stderr "$zeg" finish --config config.toml --history '~nobody-made-up/h.jsonl' \
+    <<<'I use dynamo db daily.'
+  [ "$status" -eq 1 ]
+  [ "$output" = "I use dynamo db daily." ]
+  [ ! -e history.jsonl ]
+  [[ "$stderr" == *"~user paths are not supported"* ]]
 }
 
 @test "zeg finish --json applies rules to the transcript text" {

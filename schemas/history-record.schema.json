@@ -129,7 +129,7 @@
       ]
     },
     "warnings": {
-      "description": "Problems zeg worked around for this dictation and showed on stderr, such as a config mistake or a rule file that failed to load (so no rules were applied). Empty when there were none.",
+      "description": "Problems zeg worked around for this dictation and showed on stderr, such as an ignored duration or incomplete zeg listen --json input. Empty when there were none.",
       "type": "array",
       "items": {
         "type": "string"

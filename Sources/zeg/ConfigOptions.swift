@@ -13,18 +13,8 @@ struct ConfigOptions: ParsableArguments {
   )
   var config: String?
 
-  /// Loads the config, warning about each problem on stderr and using the default
-  /// for that setting, so a mistake in the config never stops a dictation.
-  /// Returns the warnings too, for the history record.
-  func load() -> (config: Config, warnings: [String]) {
-    let (loaded, problems) = Config.loadLeniently(
-      path: config,
-      environment: ProcessInfo.processInfo.environment
-    )
-    let warnings = problems.map { "\($0); using the default instead" }
-    for warning in warnings {
-      printError("warning: \(warning)")
-    }
-    return (loaded, warnings)
+  /// Loads the config, throwing on any problem, such as an unknown key.
+  func load() throws -> Config {
+    try Config.load(path: config, environment: ProcessInfo.processInfo.environment)
   }
 }
