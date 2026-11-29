@@ -100,11 +100,9 @@ and [mise](https://mise.jdx.dev), which installs Swift.
 
 ```sh
 mise install
-mise run build   # builds and signs .build/release/zeg
+mise run build   # builds .build/release/zeg
 mise run test
 ```
-
-Don't use `swift run`: it skips code signing.
 
 ## Credits
 
