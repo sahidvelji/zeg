@@ -74,6 +74,7 @@ private func expectTypes(of object: [String: Any], match schema: [String: Any]) 
     if !full { platform.macOSBuild = nil }
     let line = try HistoryRecord(
       raw: "I use dynamo db daily.",
+      transcript: full ? testTranscript : nil,
       rules: rules,
       app: full ? "com.example.editor" : nil,
       durationSeconds: full ? 4.5 : nil,
@@ -118,6 +119,27 @@ private func expectTypes(of object: [String: Any], match schema: [String: Any]) 
       #expect(Set(rule.keys) == Set(try #require(ruleSchema["required"] as? [String])))
       try expectTypes(of: replacement, match: item)
       try expectTypes(of: rule, match: ruleSchema)
+    }
+  }
+
+  @Test func describesEachSegmentAndWord() throws {
+    let schema = try schema("history-record.schema.json")
+    let definitions = try #require(schema["$defs"] as? [String: [String: Any]])
+    let segmentSchema = try #require(definitions["segment"])
+    let wordSchema = try #require(definitions["word"])
+    let segments = try #require(try record(full: true)["segments"] as? [String: [[String: Any]]])
+    let written = try #require(segments[testTranscript.engine])
+    // The transcript has a segment with alternatives, so every field appears somewhere.
+    #expect(
+      Set(written.flatMap(\.keys)) == Set(try properties(segmentSchema).keys))
+    for segment in written {
+      #expect(
+        Set(try #require(segmentSchema["required"] as? [String])).isSubset(of: segment.keys))
+      try expectTypes(of: segment, match: segmentSchema)
+      for word in try #require(segment["words"] as? [[String: Any]]) {
+        #expect(Set(word.keys) == Set(try properties(wordSchema).keys))
+        try expectTypes(of: word, match: wordSchema)
+      }
     }
   }
 

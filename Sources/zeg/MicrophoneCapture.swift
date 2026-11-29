@@ -46,6 +46,11 @@ final class MicrophoneCapture: @unchecked Sendable {
   let targetFormat: AVAudioFormat
   let inputContinuation: AsyncStream<AnalyzerInput>.Continuation
 
+  /// The names of the input devices captured from, in the order used.
+  var deviceNames: [String] {
+    queue.sync { usedDeviceNames }
+  }
+
   func start() throws {
     try queue.sync {
       guard let active else { throw ListenError.microphoneUnavailable }
@@ -95,6 +100,8 @@ final class MicrophoneCapture: @unchecked Sendable {
   private var consecutiveFailures = 0
   private var watchdog: (any DispatchSourceTimer)?
   private var defaultInputListener: AudioObjectPropertyListenerBlock?
+  private var usedDeviceNames: [String] = []
+  private var lastUsedDevice = AudioDeviceID(kAudioObjectUnknown)
 
   // Shared with the audio thread, guarded by `lock`.
   private var activeGeneration = -1
@@ -122,6 +129,21 @@ final class MicrophoneCapture: @unchecked Sendable {
     AudioObjectGetPropertyData(
       AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &deviceID)
     return deviceID
+  }
+
+  /// The device's name as System Settings shows it, or nil if it has none.
+  private static func name(of device: AudioDeviceID) -> String? {
+    var address = AudioObjectPropertyAddress(
+      mSelector: kAudioObjectPropertyName,
+      mScope: kAudioObjectPropertyScopeGlobal,
+      mElement: kAudioObjectPropertyElementMain
+    )
+    var name: Unmanaged<CFString>?
+    var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+    guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &name) == noErr,
+      let name
+    else { return nil }
+    return name.takeRetainedValue() as String
   }
 
   // MARK: Engine lifecycle (on `queue`)
@@ -174,6 +196,11 @@ final class MicrophoneCapture: @unchecked Sendable {
   }
 
   private func activate(_ engine: Engine) {
+    // Devices are told apart by id, since two can share a name.
+    if engine.inputDevice != kAudioObjectUnknown, engine.inputDevice != lastUsedDevice {
+      lastUsedDevice = engine.inputDevice
+      usedDeviceNames.append(Self.name(of: engine.inputDevice) ?? "unnamed device")
+    }
     lock.withLock {
       activeGeneration = engine.generation
       converter = nil

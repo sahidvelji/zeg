@@ -21,6 +21,12 @@ struct Listen: AsyncParsableCommand {
       unless stdout is a terminal. SIGINT (Ctrl-C) stops recording and prints the \
       rest of the text; SIGTERM exits immediately. zeg also exits if the process \
       that started it exits.
+
+      With --json, nothing is printed until SIGINT; then zeg prints one line of JSON \
+      for `zeg finish --json`: the text, the locale and microphones used, and each \
+      segment's words with their confidence and timing, plus the engine's alternative \
+      transcriptions. It prints nothing if nothing was heard. Anything that ends zeg \
+      other than one SIGINT, such as SIGTERM or a second Ctrl-C, loses the text.
       """
   )
 
@@ -36,6 +42,9 @@ struct Listen: AsyncParsableCommand {
       """
   )
   var locale: String?
+
+  @Flag(help: "Print the text and how it was heard as JSON for `zeg finish --json`.")
+  var json = false
 
   @MainActor
   func run() async throws {
@@ -65,8 +74,8 @@ struct Listen: AsyncParsableCommand {
     let transcriber = SpeechTranscriber(
       locale: locale,
       transcriptionOptions: [],
-      reportingOptions: [],
-      attributeOptions: []
+      reportingOptions: json ? [.alternativeTranscriptions] : [],
+      attributeOptions: json ? [.transcriptionConfidence, .audioTimeRange] : []
     )
     let modules: [any SpeechModule] = [transcriber]
     try await Self.installAssets(for: modules)
@@ -83,7 +92,7 @@ struct Listen: AsyncParsableCommand {
       targetFormat: targetFormat,
       inputContinuation: inputContinuation
     )
-    let output = Task { try await Self.printResults(of: transcriber) }
+    let output = Task { [json] in await Self.collectResults(of: transcriber, printing: !json) }
     try capture.start()
     try await analyzer.start(inputSequence: inputSequence)
 
@@ -99,7 +108,13 @@ struct Listen: AsyncParsableCommand {
     signal(SIGINT, SIG_DFL)
     Terminal.restore()
     capture.stop()
-    try await analyzer.finalizeAndFinishThroughEndOfInput()
+    // Print what was heard even if finishing fails, then report the failure.
+    var finishError: (any Error)?
+    do {
+      try await analyzer.finalizeAndFinishThroughEndOfInput()
+    } catch {
+      finishError = error
+    }
 
     // The results end once the analyzer finishes, except when it was stopped
     // before hearing anything; don't wait for them forever in that case.
@@ -108,31 +123,53 @@ struct Listen: AsyncParsableCommand {
       output.cancel()
     }
     defer { deadline.cancel() }
-    try await output.value
+    let (builder, resultsError) = await output.value
+
+    if json,
+      let transcript = builder.transcript(
+        engine: HistoryRecord.speechTranscriber, locale: tag, microphones: capture.deviceNames)
+    {
+      do {
+        FileHandle.standardOutput.write(Data((try transcript.jsonLine() + "\n").utf8))
+      } catch {
+        // zeg finish --json takes input that isn't JSON as plain text.
+        printError("warning: \(error); printing only the text")
+        FileHandle.standardOutput.write(Data((transcript.text + "\n").utf8))
+      }
+    }
+    if let error = finishError ?? resultsError { throw error }
   }
 
-  /// Prints each finalized result as it arrives, until the results end or the task is cancelled.
-  private static func printResults(of transcriber: SpeechTranscriber) async throws {
-    var printedAny = false
-    defer {
-      if printedAny, isatty(STDOUT_FILENO) != 0 {
-        FileHandle.standardOutput.write(Data("\n".utf8))
-      }
+  /// Collects each finalized result as it arrives, printing its text if `printing`,
+  /// until the results end or the task is cancelled. Returns what was collected,
+  /// plus the error the results ended with, if any.
+  private static func collectResults(
+    of transcriber: SpeechTranscriber,
+    printing: Bool
+  ) async -> (TranscriptBuilder, (any Error)?) {
+    var builder = TranscriptBuilder()
+    let results = transcriber.results.map { result in
+      TranscriptBuilder.EngineResult(
+        runs: result.text.runs.map { run in
+          TranscriptBuilder.Run(
+            text: String(result.text[run.range].characters),
+            confidence: run.transcriptionConfidence,
+            start: run.audioTimeRange?.start.seconds,
+            end: run.audioTimeRange?.end.seconds
+          )
+        },
+        start: result.range.start.seconds,
+        end: result.range.end.seconds,
+        alternatives: result.alternatives.map { String($0.characters) }
+      )
     }
-    do {
-      for try await result in transcriber.results {
-        var text = String(result.text.characters)
-        if !printedAny {
-          text = String(text.drop(while: \.isWhitespace))
-        }
-        guard !text.isEmpty else { continue }
-        FileHandle.standardOutput.write(Data(text.utf8))
-        printedAny = true
-      }
-    } catch  where Task.isCancelled {
-      // Stopped by the deadline; the text was already printed.
-      return
+    let error = await builder.addAll(results) { text in
+      if printing { FileHandle.standardOutput.write(Data(text.utf8)) }
     }
+    if printing, !builder.text.isEmpty, isatty(STDOUT_FILENO) != 0 {
+      FileHandle.standardOutput.write(Data("\n".utf8))
+    }
+    return (builder, error)
   }
 
   /// Returns a stream that yields once per SIGINT, replacing the default handler.

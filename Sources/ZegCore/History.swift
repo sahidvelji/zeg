@@ -30,10 +30,18 @@ package struct HistoryRecord: Codable, Equatable, Sendable {
   package var macOSVersion: String
   /// The macOS build, such as `25B78`, which tells apart updates with the same version.
   package var macOSBuild: String?
+  /// The locale actually transcribed, as a BCP 47 tag, when known.
+  package var locale: String?
+  /// The input devices that recorded, in the order used, when known.
+  package var microphones: [String]?
+  /// Each engine's finalized segments, with every word's confidence and timing,
+  /// keyed by engine name, when known.
+  package var segments: [String: [Segment]]?
 
   /// The record's JSON field names, which schemas/history-record.schema.json describes.
   package enum CodingKeys: String, CodingKey, CaseIterable {
-    case id, ts, primary, outputs, final, app, replacements, warnings
+    case id, ts, primary, outputs, final, app, replacements, warnings, locale, microphones
+    case segments
     case durationSeconds = "duration_s"
     case zegVersion = "zeg_version"
     case macOSVersion = "macos_version"
@@ -43,9 +51,11 @@ package struct HistoryRecord: Codable, Equatable, Sendable {
   /// The engine `zeg listen` uses.
   package static let speechTranscriber = "speechtranscriber"
 
-  /// Applies `rules` to the primary engine's raw text and builds the record.
+  /// Applies `rules` to the primary engine's raw text and builds the record,
+  /// taking the engine, locale, microphones and segments from `transcript` when given.
   package init(
     raw: String,
+    transcript: Transcript? = nil,
     rules: RuleSet,
     app: String? = nil,
     durationSeconds: Double? = nil,
@@ -60,8 +70,8 @@ package struct HistoryRecord: Codable, Equatable, Sendable {
     formatter.timeZone = timeZone
     self.id = id
     ts = formatter.string(from: date)
-    primary = Self.speechTranscriber
-    outputs = [Self.speechTranscriber: raw]
+    primary = transcript?.engine ?? Self.speechTranscriber
+    outputs = [primary: raw]
     final = result.text
     self.app = app
     self.durationSeconds = durationSeconds
@@ -70,6 +80,9 @@ package struct HistoryRecord: Codable, Equatable, Sendable {
     zegVersion = platform.zegVersion
     macOSVersion = platform.macOSVersion
     macOSBuild = platform.macOSBuild
+    locale = transcript?.locale
+    microphones = transcript?.microphones
+    segments = transcript.map { [$0.engine: $0.segments] }
   }
 
   /// The record as one line of JSON, without the trailing newline.

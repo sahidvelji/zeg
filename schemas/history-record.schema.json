@@ -156,6 +156,103 @@
       "examples": [
         "25B78"
       ]
+    },
+    "locale": {
+      "description": "The locale actually transcribed, as a BCP 47 tag, which differs from the configured one when that isn't supported. Present when zeg finish read zeg listen --json output.",
+      "type": "string",
+      "examples": [
+        "en-CA"
+      ]
+    },
+    "microphones": {
+      "description": "The input devices that recorded, by name, in the order used; more than one when the default input changed while recording. Present when zeg finish read zeg listen --json output.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "examples": [
+        [
+          "MacBook Air Microphone"
+        ]
+      ]
+    },
+    "segments": {
+      "description": "Each engine's finalized segments, in order, keyed by engine name like outputs. Present when zeg finish read zeg listen --json output.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/segment"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "segment": {
+      "description": "A stretch of audio the engine finalized as one result.",
+      "type": "object",
+      "required": [
+        "words"
+      ],
+      "properties": {
+        "start": {
+          "description": "Where the segment starts in the recording, in seconds, when known.",
+          "type": "number",
+          "minimum": 0
+        },
+        "end": {
+          "description": "Where the segment ends in the recording, in seconds, when known.",
+          "type": "number",
+          "minimum": 0
+        },
+        "words": {
+          "description": "The segment's words. Their texts, joined, give the segment's text exactly.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/word"
+          }
+        },
+        "alternatives": {
+          "description": "The engine's other transcriptions of the whole segment, in its order, with spacing and punctuation as the engine gave them. Absent when it offered nothing besides the text it chose.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
+        }
+      }
+    },
+    "word": {
+      "description": "A word as the engine reported it.",
+      "type": "object",
+      "required": [
+        "text"
+      ],
+      "properties": {
+        "text": {
+          "description": "The word with the spaces and punctuation the engine attached.",
+          "type": "string",
+          "examples": [
+            " staging,"
+          ]
+        },
+        "confidence": {
+          "description": "How sure the engine was, from 0 to 1, when it said.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "start": {
+          "description": "Where the word starts in the recording, in seconds, when known.",
+          "type": "number",
+          "minimum": 0
+        },
+        "end": {
+          "description": "Where the word ends in the recording, in seconds, when known.",
+          "type": "number",
+          "minimum": 0
+        }
+      }
     }
   }
 }

@@ -18,8 +18,10 @@ package struct FinishResult: Equatable, Sendable {
 /// A problem with the rules or the history file becomes a warning rather than an error,
 /// so the text is always returned: losing a dictation is worse than any of those problems.
 /// `configWarnings`, from loading the config, are recorded with the rest.
+/// When `json` is true, `input` is what `zeg listen --json` printed.
 package func finish(
   input: String,
+  json: Bool = false,
   config: Config,
   configWarnings: [String] = [],
   historyPath: String,
@@ -28,9 +30,28 @@ package func finish(
   platform: Platform = .current,
   date: Date = Date()
 ) -> FinishResult {
-  let raw = input.trimmingCharacters(in: .whitespacesAndNewlines)
-  guard !raw.isEmpty else { return FinishResult(output: nil, warnings: []) }
   var warnings: [String] = []
+  var text = input
+  var transcript: Transcript?
+  if json, !input.allSatisfy(\.isWhitespace) {
+    do {
+      // Keep the record within its schema whatever produced the input.
+      transcript = try Transcript.parse(input).droppingInvalidValues()
+      text = transcript?.text ?? input
+    } catch {
+      // Keep whatever text arrived rather than lose the dictation.
+      if let partial = Transcript.text(ofPartial: input) {
+        text = partial
+        warnings.append(
+          "the input is not a whole zeg listen --json transcript; keeping only its text")
+      } else {
+        warnings.append(
+          "cannot read the input as zeg listen --json output; using it as plain text")
+      }
+    }
+  }
+  let raw = text.trimmingCharacters(in: .whitespacesAndNewlines)
+  guard !raw.isEmpty else { return FinishResult(output: nil, warnings: []) }
 
   let rules: RuleSet
   do {
@@ -52,6 +73,7 @@ package func finish(
   let app = app?.trimmingCharacters(in: .whitespacesAndNewlines)
   let record = HistoryRecord(
     raw: raw,
+    transcript: transcript,
     rules: rules,
     app: app?.isEmpty == false ? app : nil,
     durationSeconds: duration,

@@ -12,6 +12,12 @@ struct Finish: AsyncParsableCommand {
       Empty input prints nothing and saves nothing. If the config, rules or history \
       can't be used, zeg warns on stderr and still prints the text, so a dictation is \
       never lost.
+
+      With --json, stdin is the output of `zeg listen --json`, and the history record \
+      also keeps the locale, microphones, every word's confidence and timing, and \
+      the engine's alternative transcriptions. If the input isn't `zeg listen --json` \
+      output, zeg warns and keeps its text: the `text` field of a JSON object, or \
+      else the whole input.
       """
   )
 
@@ -19,6 +25,9 @@ struct Finish: AsyncParsableCommand {
 
   @Option(help: ArgumentHelp("The history file, overriding the config.", valueName: "path"))
   var history: String?
+
+  @Flag(help: "Read the output of `zeg listen --json` instead of plain text.")
+  var json = false
 
   @Option(help: "The bundle id of the app the text is for, saved in history unless empty.")
   var app: String?
@@ -55,6 +64,7 @@ struct Finish: AsyncParsableCommand {
 
     let result = ZegCore.finish(
       input: input,
+      json: json,
       config: config,
       configWarnings: configWarnings,
       historyPath: historyPath,
