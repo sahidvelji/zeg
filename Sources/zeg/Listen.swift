@@ -58,7 +58,7 @@ struct Listen: AsyncParsableCommand {
     guard SpeechTranscriber.isAvailable else {
       throw ListenError.speechTranscriberUnavailable
     }
-    let config = options.load().config
+    let config = try options.load()
     let locale = try await Self.supportedLocale(for: Locale(identifier: locale ?? config.locale))
 
     // Only a few locales can be reserved at once; free the others for this one.

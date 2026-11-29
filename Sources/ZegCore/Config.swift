@@ -50,50 +50,15 @@ package struct Config: Equatable, Sendable {
   ///
   /// A missing default file gives the defaults; a missing explicit file is an error.
   package static func load(path: String?, environment: [String: String]) throws -> Config {
-    try load(path: path, environment: environment) { throw $0 }
-  }
-
-  /// Loads like ``load(path:environment:)``, but uses the default for any setting
-  /// that has a problem and returns the problems, so a typo never stops a dictation.
-  package static func loadLeniently(
-    path: String?,
-    environment: [String: String]
-  ) -> (config: Config, problems: [ConfigError]) {
-    var problems: [ConfigError] = []
-    let config =
-      (try? load(path: path, environment: environment) { problems.append($0) })
-      ?? defaults(environment: environment)
-    return (config, problems)
-  }
-
-  /// Parses config file contents, throwing the first problem found;
-  /// `path` locates relative paths and names the file in errors.
-  package static func parse(
-    _ text: String,
-    path: String,
-    environment: [String: String]
-  ) throws -> Config {
-    try parse(text, path: path, environment: environment) { throw $0 }
-  }
-
-  /// Loads the config, passing each problem to `report`.
-  /// If `report` returns, the affected setting keeps its default.
-  private static func load(
-    path: String?,
-    environment: [String: String],
-    report: (ConfigError) throws -> Void
-  ) throws -> Config {
     let paths = Paths(environment: environment)
     var configPath = paths.configDirectory + "/config.toml"
     if let path {
       guard let file = paths.resolve(path, relativeTo: FileManager.default.currentDirectoryPath)
       else {
-        try report(ConfigError(path: path, reason: Paths.unsupportedHomeReason))
-        return defaults(environment: environment)
+        throw ConfigError(path: path, reason: Paths.unsupportedHomeReason)
       }
       guard FileManager.default.fileExists(atPath: file) else {
-        try report(ConfigError(path: file, reason: "no such file"))
-        return defaults(environment: environment)
+        throw ConfigError(path: file, reason: "no such file")
       }
       configPath = file
     }
@@ -106,17 +71,17 @@ package struct Config: Equatable, Sendable {
       text = try String(contentsOfFile: configPath, encoding: .utf8)
     } catch {
       let reason = "cannot read: \(error.localizedDescription)"
-      try report(ConfigError(path: configPath, reason: reason))
-      return defaults(environment: environment)
+      throw ConfigError(path: configPath, reason: reason)
     }
-    return try parse(text, path: configPath, environment: environment, report: report)
+    return try parse(text, path: configPath, environment: environment)
   }
 
-  private static func parse(
+  /// Parses config file contents, throwing the first problem found;
+  /// `path` locates relative paths and names the file in errors.
+  package static func parse(
     _ text: String,
     path: String,
-    environment: [String: String],
-    report: (ConfigError) throws -> Void
+    environment: [String: String]
   ) throws -> Config {
     let paths = Paths(environment: environment)
     let directory = (path as NSString).deletingLastPathComponent
@@ -133,15 +98,14 @@ package struct Config: Equatable, Sendable {
     do {
       table = try TOMLTable(source: text)
     } catch {
-      try report(fail("\(error)"))
-      return config
+      throw fail("\(error)")
     }
 
     for unknown in table.keys.sorted() where !keys.contains(unknown) {
-      try report(fail("unknown key \"\(unknown)\"; expected \(keys.joined(separator: ", "))"))
+      throw fail("unknown key \"\(unknown)\"; expected \(keys.joined(separator: ", "))")
     }
 
-    /// Reads one setting, reporting a problem as `typeError` unless it's more specific.
+    /// Reads one setting, throwing a problem as `typeError` unless it's more specific.
     func setting<Value>(
       _ key: String,
       typeError: String,
@@ -151,11 +115,10 @@ package struct Config: Equatable, Sendable {
       do {
         return try read()
       } catch let error as ConfigError {
-        try report(error)
+        throw error
       } catch {
-        try report(fail(typeError))
+        throw fail(typeError)
       }
-      return nil
     }
 
     if let locale = try setting(

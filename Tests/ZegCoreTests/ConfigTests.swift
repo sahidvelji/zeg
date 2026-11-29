@@ -95,37 +95,6 @@ private func write(_ contents: String, to path: String) throws {
     }
   }
 
-  @Test func leniencyKeepsGoodSettingsAndReportsBadOnes() throws {
-    let home = try temporaryHome()
-    try write(
-      """
-      locale = "en-GB"
-      history = 5
-      replacement = []
-      """,
-      to: home + "/.config/zeg/config.toml"
-    )
-    let (config, problems) = Config.loadLeniently(path: nil, environment: ["HOME": home])
-    #expect(config.locale == "en-GB")
-    #expect(config.history == home + "/.local/share/zeg/history.jsonl")
-    #expect(
-      problems.map(\.reason) == [
-        "unknown key \"replacement\"; expected locale, replacements, history",
-        "history must be a string",
-      ]
-    )
-  }
-
-  @Test func leniencyFallsBackToDefaultsForAMissingExplicitFile() throws {
-    let home = try temporaryHome()
-    let (config, problems) = Config.loadLeniently(
-      path: home + "/nope.toml",
-      environment: ["HOME": home]
-    )
-    #expect(config == Config.defaults(environment: ["HOME": home]))
-    #expect(problems.map(\.reason) == ["no such file"])
-  }
-
   @Test func rejectsOtherUsersHomeDirectories() {
     #expect(
       throws: ConfigError(

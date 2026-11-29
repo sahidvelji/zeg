@@ -13,53 +13,31 @@ package struct FinishResult: Equatable, Sendable {
   }
 }
 
-/// Applies the replacement rules to `input`, appends a history record, and returns the text.
+/// The dictation in `input`, trimmed, with no rules applied: what `zeg finish` prints
+/// when it can't load the config or rules, so the dictation isn't lost.
+package func unchangedText(of input: String, json: Bool = false) -> String {
+  readInput(input, json: json).text.trimmingCharacters(in: .whitespacesAndNewlines)
+}
+
+/// Applies `rules` to `input`, appends a history record, and returns the text.
 ///
-/// A problem with the rules or the history file becomes a warning rather than an error,
-/// so the text is always returned: losing a dictation is worse than any of those problems.
-/// `configWarnings`, from loading the config, are recorded with the rest.
+/// A problem with the input or the history file becomes a warning rather than an error,
+/// so the text is always returned.
 /// When `json` is true, `input` is what `zeg listen --json` printed.
 package func finish(
   input: String,
   json: Bool = false,
-  config: Config,
-  configWarnings: [String] = [],
+  rules: RuleSet,
   historyPath: String,
   app: String? = nil,
   durationSeconds: Double? = nil,
   platform: Platform = .current,
   date: Date = Date()
 ) -> FinishResult {
-  var warnings: [String] = []
-  var text = input
-  var transcript: Transcript?
-  if json, !input.allSatisfy(\.isWhitespace) {
-    do {
-      // Keep the record within its schema whatever produced the input.
-      transcript = try Transcript.parse(input).droppingInvalidValues()
-      text = transcript?.text ?? input
-    } catch {
-      // Keep whatever text arrived rather than lose the dictation.
-      if let partial = Transcript.text(ofPartial: input) {
-        text = partial
-        warnings.append(
-          "the input is not a whole zeg listen --json transcript; keeping only its text")
-      } else {
-        warnings.append(
-          "cannot read the input as zeg listen --json output; using it as plain text")
-      }
-    }
-  }
+  let (text, transcript, inputWarnings) = readInput(input, json: json)
+  var warnings = inputWarnings
   let raw = text.trimmingCharacters(in: .whitespacesAndNewlines)
   guard !raw.isEmpty else { return FinishResult(output: nil, warnings: []) }
-
-  let rules: RuleSet
-  do {
-    rules = try config.loadRules()
-  } catch {
-    warnings.append("\(error); applying no replacement rules")
-    rules = RuleSet.empty
-  }
 
   var duration = durationSeconds
   if let value = duration, !value.isFinite || value < 0 {
@@ -77,8 +55,7 @@ package func finish(
     rules: rules,
     app: app?.isEmpty == false ? app : nil,
     durationSeconds: duration,
-    // Every problem so far, including the config's, which the caller has already shown.
-    warnings: configWarnings + warnings,
+    warnings: warnings,
     platform: platform,
     date: date
   )
@@ -88,4 +65,28 @@ package func finish(
     warnings.append("\(error); the text was not saved to history")
   }
   return FinishResult(output: record.final, warnings: warnings)
+}
+
+/// The text in `input`, and with `json` the transcript it came from,
+/// keeping whatever text arrived if the JSON is incomplete or isn't JSON at all.
+private func readInput(
+  _ input: String,
+  json: Bool
+) -> (text: String, transcript: Transcript?, warnings: [String]) {
+  guard json, !input.allSatisfy(\.isWhitespace) else { return (input, nil, []) }
+  do {
+    // Keep the record within its schema whatever produced the input.
+    let transcript = try Transcript.parse(input).droppingInvalidValues()
+    return (transcript.text, transcript, [])
+  } catch {
+    if let partial = Transcript.text(ofPartial: input) {
+      return (
+        partial, nil,
+        ["the input is not a whole zeg listen --json transcript; keeping only its text"]
+      )
+    }
+    return (
+      input, nil, ["cannot read the input as zeg listen --json output; using it as plain text"]
+    )
+  }
 }

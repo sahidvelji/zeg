@@ -22,7 +22,7 @@ package struct HistoryRecord: Codable, Equatable, Sendable {
   package var durationSeconds: Double?
   /// The replacements made, in order, each with the rule that made it.
   package var replacements: [Replacement]
-  /// Problems zeg worked around for this dictation, such as a rule file that failed to load.
+  /// Problems zeg worked around for this dictation, such as an ignored duration.
   package var warnings: [String]
   /// The zeg version that made the record.
   package var zegVersion: String
