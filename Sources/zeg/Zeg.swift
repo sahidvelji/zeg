@@ -6,6 +6,6 @@ struct Zeg: AsyncParsableCommand {
   static let configuration = CommandConfiguration(
     abstract: "On-device dictation for macOS.",
     version: zegVersion,
-    subcommands: [Listen.self, Finish.self]
+    subcommands: [Listen.self, Finish.self, Check.self]
   )
 }
