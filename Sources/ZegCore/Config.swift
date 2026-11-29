@@ -165,6 +165,9 @@ package struct Config: Equatable, Sendable {
     guard let resolved = Paths(environment: environment).resolve(path, relativeTo: directory) else {
       throw ConfigError(path: path, reason: Paths.unsupportedHomeReason)
     }
+    guard !path.hasSuffix("/") else {
+      throw ConfigError(path: path, reason: "must be a file, not a directory")
+    }
     return resolved
   }
 

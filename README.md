@@ -75,7 +75,7 @@ or the file given with `--config`.
 Every setting is optional; these are the defaults:
 
 ```toml
-locale = "en-CA"  # BCP 47 tag; falls back to en-US if unsupported
+locale = "en-CA"  # BCP 47 tag; an unsupported locale is an error
 replacements = ["replacements.tsv"]  # rule files, applied in order
 history = "~/.local/share/zeg/history.jsonl"
 ```

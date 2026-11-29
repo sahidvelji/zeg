@@ -129,6 +129,14 @@ completion_offers_every_subcommand() {
   [[ "$stderr" == *"rules.tsv:1:"* ]]
 }
 
+@test "zeg finish fails on a directory given to --history, printing the text unchanged" {
+  run --separate-stderr "$zeg" finish --config config.toml --history logs/ <<<'I use dynamo db daily.'
+  [ "$status" -eq 1 ]
+  [ "$output" = "I use dynamo db daily." ]
+  [ ! -e logs ]
+  [[ "$stderr" == *"must be a file, not a directory"* ]]
+}
+
 @test "zeg finish fails on an invalid --history, printing the text unchanged" {
   run --separate-stderr "$zeg" finish --config config.toml --history '~nobody-made-up/h.jsonl' \
     <<<'I use dynamo db daily.'

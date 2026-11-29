@@ -30,15 +30,13 @@ struct Listen: AsyncParsableCommand {
       """
   )
 
-  static let fallbackLocale = Locale(identifier: "en-US")
-
   @OptionGroup var options: ConfigOptions
 
   @Option(
     name: .shortAndLong,
     help: """
       The locale to transcribe, as a BCP 47 tag, overriding the config. \
-      Falls back to en-US if unsupported.
+      An unsupported locale is an error.
       """
   )
   var locale: String?
@@ -219,22 +217,14 @@ struct Listen: AsyncParsableCommand {
     return source
   }
 
-  /// Returns `requested` if SpeechTranscriber supports it, otherwise warns and returns en-US.
+  /// Returns `requested` if SpeechTranscriber supports it, and throws otherwise.
   private static func supportedLocale(for requested: Locale) async throws -> Locale {
-    let supported = await SpeechTranscriber.supportedLocales
-    func isSupported(_ locale: Locale) -> Bool {
-      supported.contains { $0.identifier(.bcp47) == locale.identifier(.bcp47) }
+    let tag = requested.identifier(.bcp47)
+    guard await SpeechTranscriber.supportedLocales.contains(where: { $0.identifier(.bcp47) == tag })
+    else {
+      throw ListenError.unsupportedLocale(tag)
     }
-    if isSupported(requested) {
-      return requested
-    }
-    let requestedTag = requested.identifier(.bcp47)
-    let fallbackTag = fallbackLocale.identifier(.bcp47)
-    guard isSupported(fallbackLocale) else {
-      throw ListenError.unsupportedLocale(requestedTag)
-    }
-    printError("warning: locale \(requestedTag) is not supported; using \(fallbackTag)")
-    return fallbackLocale
+    return requested
   }
 
   /// Downloads the speech model if it isn't installed, showing progress on a terminal.
@@ -278,7 +268,7 @@ enum ListenError: Error, LocalizedError {
     case .speechTranscriberUnavailable:
       "SpeechTranscriber is not available on this Mac."
     case .unsupportedLocale(let tag):
-      "Neither \(tag) nor en-US is supported for transcription."
+      "\(tag) is not supported for transcription."
     case .noCompatibleAudioFormat:
       "No audio format is compatible with speech recognition."
     case .microphoneUnavailable:
