@@ -33,6 +33,8 @@ package struct HistoryRecord: Codable, Equatable, Sendable {
   package var locale: String?
   /// The input devices that recorded, in the order used, when known.
   package var microphones: [String]?
+  /// Whether all the audio was voice processed, when known.
+  package var voiceProcessing: Bool?
   /// Each engine's finalized segments, with every word's confidence and timing,
   /// keyed by engine name, when known.
   package var segments: [String: [Segment]]?
@@ -41,6 +43,7 @@ package struct HistoryRecord: Codable, Equatable, Sendable {
   package enum CodingKeys: String, CodingKey, CaseIterable {
     case id, ts, primary, outputs, final, app, replacements, locale, microphones
     case segments
+    case voiceProcessing = "voice_processing"
     case durationSeconds = "duration_s"
     case zegVersion = "zeg_version"
     case macOSVersion = "macos_version"
@@ -51,7 +54,7 @@ package struct HistoryRecord: Codable, Equatable, Sendable {
   package static let speechTranscriber = "speechtranscriber"
 
   /// Applies `rules` to the primary engine's raw text and builds the record,
-  /// taking the engine, locale, microphones and segments from `transcript` when given.
+  /// taking the engine, locale, microphones, voice processing and segments from `transcript` when given.
   package init(
     raw: String,
     transcript: Transcript? = nil,
@@ -79,6 +82,7 @@ package struct HistoryRecord: Codable, Equatable, Sendable {
     macOSBuild = platform.macOSBuild
     locale = transcript?.locale
     microphones = transcript?.microphones
+    voiceProcessing = transcript?.voiceProcessing
     segments = transcript.map { [$0.engine: $0.segments] }
   }
 }

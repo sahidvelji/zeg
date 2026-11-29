@@ -168,6 +168,10 @@
         ]
       ]
     },
+    "voice_processing": {
+      "description": "Whether all the audio the engine heard went through Apple's voice processing (echo cancellation, noise reduction and gain control); false if any of it didn't, because the config turned it off, turning it on failed, or capture fell back to the unprocessed microphone. Present when zeg finish read zeg listen --json output.",
+      "type": "boolean"
+    },
     "segments": {
       "description": "Each engine's finalized segments, in order, keyed by engine name like outputs. Present when zeg finish read zeg listen --json output.",
       "type": "object",

@@ -82,6 +82,7 @@ import ZegCore
     #expect(record.outputs == ["speechtranscriber": "Deploy the Fargate service."])
     #expect(record.locale == "en-CA")
     #expect(record.microphones == ["Made-up Microphone"])
+    #expect(record.voiceProcessing == true)
     #expect(record.segments == ["speechtranscriber": testTranscript.segments])
   }
 

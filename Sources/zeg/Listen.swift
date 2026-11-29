@@ -17,9 +17,9 @@ struct Listen: AsyncParsableCommand {
       that started it exits.
 
       With --json, nothing is printed until SIGINT; then zeg prints one line of JSON \
-      for `zeg finish --json`: the text, the locale and microphones used, and each \
-      segment's words with their confidence and timing, plus the engine's alternative \
-      transcriptions. It prints nothing if nothing was heard. Anything that ends zeg \
+      for `zeg finish --json`: the text, the locale and microphones used, whether \
+      voice processing was on throughout, and each segment's words with their confidence and \
+      timing, plus the engine's alternative transcriptions. It prints nothing if nothing was heard. Anything that ends zeg \
       other than one SIGINT, such as SIGTERM or a second Ctrl-C, loses the text.
 
       With --finish, nothing is printed until SIGINT either; then zeg applies the \
@@ -174,7 +174,8 @@ struct Listen: AsyncParsableCommand {
     stopTimeout.cancel()
 
     let transcript = builder.transcript(
-      engine: HistoryRecord.speechTranscriber, locale: tag, microphones: capture.deviceNames)
+      engine: HistoryRecord.speechTranscriber, locale: tag, microphones: capture.deviceNames,
+      voiceProcessing: capture.allAudioVoiceProcessed)
     if json, let transcript {
       // The builder keeps only finite numbers, so encoding can't fail.
       FileHandle.standardOutput.write(Data((try transcript.jsonLine() + "\n").utf8))

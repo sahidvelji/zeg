@@ -42,7 +42,8 @@ Early development.
   With `--json` on both,
   `zeg listen` hands over each word's confidence and timing,
   the engine's alternative transcriptions,
-  and the locale and microphones used,
+  the locale and microphones used,
+  and whether voice processing was on throughout,
   and `zeg finish` keeps them in history.
 - `zeg check`: loads the config and rule files the way `zeg finish` does,
   printing nothing if they load,
@@ -235,6 +236,8 @@ every replacement with the rule that made it and that rule's file,
 and the zeg and macOS versions.
 With `zeg finish --json` or `zeg listen --finish`,
 it also keeps the locale and microphones used,
+whether all the audio went through voice processing
+(see [Configuration](#configuration)),
 every word's confidence and timing,
 about 60 bytes a word,
 and the engine's alternative transcriptions.

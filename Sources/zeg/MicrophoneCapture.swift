@@ -63,6 +63,13 @@ final class MicrophoneCapture: @unchecked Sendable {
     lock.withLock { firstAudioUptime }
   }
 
+  /// Whether all the audio that reached the analyzer was voice processed;
+  /// false if any of it wasn't, because voice processing was off,
+  /// failed to turn on, or was dropped by a rebuild. True until audio arrives.
+  var allAudioVoiceProcessed: Bool {
+    lock.withLock { heardOnlyVoiceProcessed }
+  }
+
   /// The names of the input devices captured from, in the order used.
   var deviceNames: [String] {
     queue.sync { usedDeviceNames }
@@ -102,6 +109,8 @@ final class MicrophoneCapture: @unchecked Sendable {
     let engine: AVAudioEngine
     let generation: Int
     let inputDevice: AudioDeviceID
+    /// Whether voice processing is actually on, which it isn't if enabling it failed.
+    let voiceProcessing: Bool
     let configurationObserver: any NSObjectProtocol
   }
 
@@ -127,6 +136,8 @@ final class MicrophoneCapture: @unchecked Sendable {
   private var timelineStartHostTime: UInt64?
   private var framesEmitted: Int64 = 0
   private var firstAudioUptime: UInt64?
+  private var activeVoiceProcessing = false
+  private var heardOnlyVoiceProcessed = true
 
   private static let defaultInputAddress = AudioObjectPropertyAddress(
     mSelector: kAudioHardwarePropertyDefaultInputDevice,
@@ -208,6 +219,7 @@ final class MicrophoneCapture: @unchecked Sendable {
       engine: engine,
       generation: generation,
       inputDevice: inputDevice,
+      voiceProcessing: inputNode.isVoiceProcessingEnabled,
       configurationObserver: observer
     )
   }
@@ -220,6 +232,7 @@ final class MicrophoneCapture: @unchecked Sendable {
     }
     lock.withLock {
       activeGeneration = engine.generation
+      activeVoiceProcessing = engine.voiceProcessing
       converter = nil
       lastBufferUptime = DispatchTime.now().uptimeNanoseconds
     }
@@ -389,6 +402,7 @@ final class MicrophoneCapture: @unchecked Sendable {
     let startTime = timelineStartTime(for: time)
     framesEmitted += Int64(convertedBuffer.frameLength)
     inputContinuation.yield(AnalyzerInput(buffer: convertedBuffer, bufferStartTime: startTime))
+    if !activeVoiceProcessing { heardOnlyVoiceProcessed = false }
     if firstAudioUptime == nil {
       firstAudioUptime = DispatchTime.now().uptimeNanoseconds
       onFirstAudio?()
