@@ -19,6 +19,11 @@ Early development.
 - `zeg finish`: applies replacement rules to text on stdin,
   appends a record to the history file, then prints the result.
   `zeg listen | zeg finish` is the whole pipeline.
+  With `--json` on both,
+  `zeg listen` hands over each word's confidence and timing,
+  the engine's alternative transcriptions,
+  and the locale and microphone used,
+  and `zeg finish` keeps them in history.
 
 Planned:
 
@@ -129,6 +134,9 @@ Each record keeps the raw and final text,
 every replacement with the rule that made it and that rule's file,
 any warnings, such as a rule file that failed to load,
 and the zeg and macOS versions.
+With `zeg finish --json`, it also keeps the locale and microphones used
+and every word's confidence and timing,
+about 60 bytes a word.
 [`schemas/history-record.schema.json`](schemas/history-record.schema.json)
 describes one record.
 A reader should ignore fields it doesn't know,

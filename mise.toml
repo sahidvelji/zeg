@@ -40,7 +40,8 @@ depends = ["build"]
 run = '''
 set -o errexit -o nounset -o pipefail
 .build/release/zeg --version
-.build/release/zeg listen --help >/dev/null
+.build/release/zeg listen --help | grep --quiet -- '--json' ||
+  { echo "zeg listen offers no --json"; exit 1; }
 
 # zeg finish on made-up text, with config and history in a temporary directory.
 tmp="$(mktemp -d)"
@@ -78,6 +79,16 @@ tail -n 1 "$tmp/history.jsonl" | grep --quiet 'using the default instead' ||
   { echo "zeg finish did not record the config warning"; exit 1; }
 tail -n 1 "$tmp/history.jsonl" | grep --quiet 'applying no replacement rules' ||
   { echo "zeg finish did not record the rule file warning"; exit 1; }
+
+# zeg finish --json records how the text was heard.
+printf '{"engine":"speechtranscriber","locale":"en-CA","microphones":["Made-up Mic"],"segments":[{"end":1.2,"start":0,"words":[{"confidence":0.9,"end":1.2,"start":0,"text":"I use dynamo db."}]}],"text":"I use dynamo db."}\n' |
+  .build/release/zeg finish --json --config "$tmp/config.toml" >"$tmp/out"
+[ "$(cat "$tmp/out")" = "I use DynamoDB." ] ||
+  { echo "unexpected zeg finish --json output: $(cat "$tmp/out")"; exit 1; }
+tail -n 1 "$tmp/history.jsonl" | grep --quiet '"microphones":\["Made-up Mic"\]' ||
+  { echo "zeg finish --json recorded no microphone"; exit 1; }
+tail -n 1 "$tmp/history.jsonl" | grep --quiet '"segments":{"speechtranscriber":\[{"end":1.2' ||
+  { echo "zeg finish --json recorded no segments"; exit 1; }
 
 # Each shell's completion script generates and offers every subcommand
 # that zeg --help lists.

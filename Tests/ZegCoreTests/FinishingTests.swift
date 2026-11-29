@@ -79,6 +79,45 @@ import ZegCore
     #expect(record.macOSBuild == "25B78")
   }
 
+  @Test func recordsHowAJSONTranscriptWasHeard() throws {
+    let (config, history) = try setUp(rules: "far gate\tFargate")
+    let result = finish(
+      input: try testTranscript.jsonLine() + "\n", json: true, config: config,
+      historyPath: history)
+    #expect(result == FinishResult(output: "Deploy the Fargate service.", warnings: []))
+    let record = try onlyRecord(history)
+    #expect(record.primary == "speechtranscriber")
+    #expect(record.outputs == ["speechtranscriber": "Deploy the Fargate service."])
+    #expect(record.locale == "en-CA")
+    #expect(record.microphones == ["Made-up Microphone"])
+    #expect(record.segments == ["speechtranscriber": testTranscript.segments])
+  }
+
+  @Test func usesInputThatIsNotJSONAsPlainText() throws {
+    let (config, history) = try setUp()
+    let result = finish(
+      input: "I use dynamo db.", json: true, config: config, historyPath: history)
+    #expect(result.output == "I use DynamoDB.")
+    #expect(
+      result.warnings == [
+        "cannot read the input as zeg listen --json output; using it as plain text"
+      ])
+    let record = try onlyRecord(history)
+    #expect(record.warnings == result.warnings)
+    #expect(record.segments == nil)
+  }
+
+  @Test(arguments: [true, false])
+  func savesNothingForAnEmptyJSONTranscript(emptyInput: Bool) throws {
+    let (config, history) = try setUp()
+    var transcript = testTranscript
+    transcript.text = "  "
+    let input = emptyInput ? "\n" : try transcript.jsonLine()
+    let result = finish(input: input, json: true, config: config, historyPath: history)
+    #expect(result == FinishResult(output: nil, warnings: []))
+    #expect(!FileManager.default.fileExists(atPath: history))
+  }
+
   @Test(arguments: ["", "  ", "\n"])
   func dropsAnEmptyApp(app: String) throws {
     let (config, history) = try setUp()
