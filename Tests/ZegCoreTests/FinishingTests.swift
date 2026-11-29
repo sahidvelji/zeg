@@ -107,6 +107,19 @@ import ZegCore
     #expect(record.segments == nil)
   }
 
+  @Test func keepsTheTextOfJSONThatIsNotATranscript() throws {
+    let (config, history) = try setUp()
+    let result = finish(
+      input: #"{"text":"I use dynamo db.","engine":"speechtranscriber"}"#, json: true,
+      config: config, historyPath: history)
+    #expect(result.output == "I use DynamoDB.")
+    #expect(
+      result.warnings == [
+        "the input is not zeg listen --json output from this version; keeping only its text"
+      ])
+    #expect(try onlyRecord(history).segments == nil)
+  }
+
   @Test(arguments: [true, false])
   func savesNothingForAnEmptyJSONTranscript(emptyInput: Bool) throws {
     let (config, history) = try setUp()

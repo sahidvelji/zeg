@@ -38,8 +38,15 @@ package func finish(
       transcript = try Transcript.parse(input)
       text = transcript?.text ?? input
     } catch {
-      // Keep whatever arrived rather than lose the dictation.
-      warnings.append("cannot read the input as zeg listen --json output; using it as plain text")
+      // Keep whatever text arrived rather than lose the dictation.
+      if let partial = Transcript.text(ofPartial: input) {
+        text = partial
+        warnings.append(
+          "the input is not zeg listen --json output from this version; keeping only its text")
+      } else {
+        warnings.append(
+          "cannot read the input as zeg listen --json output; using it as plain text")
+      }
     }
   }
   let raw = text.trimmingCharacters(in: .whitespacesAndNewlines)

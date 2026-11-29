@@ -192,18 +192,16 @@
       "description": "A stretch of audio the engine finalized as one result.",
       "type": "object",
       "required": [
-        "start",
-        "end",
         "words"
       ],
       "properties": {
         "start": {
-          "description": "Where the segment starts in the recording, in seconds.",
+          "description": "Where the segment starts in the recording, in seconds, when known.",
           "type": "number",
           "minimum": 0
         },
         "end": {
-          "description": "Where the segment ends in the recording, in seconds.",
+          "description": "Where the segment ends in the recording, in seconds, when known.",
           "type": "number",
           "minimum": 0
         },
@@ -215,7 +213,7 @@
           }
         },
         "alternatives": {
-          "description": "The engine's other transcriptions of the whole segment, best first, with spacing and punctuation as the engine gave them. Absent when it offered none.",
+          "description": "The engine's other transcriptions of the whole segment, in its order, with spacing and punctuation as the engine gave them. Absent when it offered nothing besides the text it chose.",
           "type": "array",
           "items": {
             "type": "string"

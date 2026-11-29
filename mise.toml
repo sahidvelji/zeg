@@ -40,8 +40,11 @@ depends = ["build"]
 run = '''
 set -o errexit -o nounset -o pipefail
 .build/release/zeg --version
-.build/release/zeg listen --help | grep --quiet -- '--json' ||
-  { echo "zeg listen offers no --json"; exit 1; }
+listen_help="$(.build/release/zeg listen --help)"
+case "$listen_help" in
+  *--json*) ;;
+  *) echo "zeg listen offers no --json"; exit 1 ;;
+esac
 
 # zeg finish on made-up text, with config and history in a temporary directory.
 tmp="$(mktemp -d)"

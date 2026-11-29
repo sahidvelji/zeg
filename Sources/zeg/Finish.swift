@@ -14,8 +14,10 @@ struct Finish: AsyncParsableCommand {
       never lost.
 
       With --json, stdin is the output of `zeg listen --json`, and the history record \
-      also keeps the locale, microphones and every word's confidence and timing. \
-      Input that isn't valid JSON is used as plain text, with a warning.
+      also keeps the locale, microphones, every word's confidence and timing, and \
+      the engine's alternative transcriptions. If the input isn't `zeg listen --json` \
+      output, zeg warns and keeps its text: the `text` field of a JSON object, or \
+      else the whole input.
       """
   )
 

@@ -60,3 +60,57 @@ let testTranscript = Transcript(
     #expect(throws: (any Error).self) { try Transcript.parse(#"{"text":"no engine"}"#) }
   }
 }
+
+@Suite struct TranscriptBuilderTests {
+  private typealias Run = TranscriptBuilder.Run
+
+  @Test func joinsSegmentsAndTrimsOnlyTheFirstLeadingSpace() throws {
+    var builder = TranscriptBuilder()
+    #expect(
+      builder.add(
+        runs: [Run(text: " Deploy", confidence: 0.9861, start: 0, end: 0.4804)],
+        start: 0, end: 0.4804, alternatives: [" Deploy"]) == "Deploy")
+    #expect(
+      builder.add(
+        runs: [Run(text: " Fargate.", confidence: 0.532, start: 0.66, end: 1.14)],
+        start: 0.66, end: 1.14, alternatives: [" Fargate.", " far gate."]) == " Fargate.")
+    #expect(builder.text == "Deploy Fargate.")
+    let transcript = try #require(
+      builder.transcript(engine: "speechtranscriber", locale: "en-CA", microphones: ["Mic"]))
+    #expect(
+      transcript.segments == [
+        // Words keep the engine's text exactly, so they join to the segment's text.
+        Segment(
+          start: 0, end: 0.48,
+          words: [Word(text: " Deploy", confidence: 0.986, start: 0, end: 0.48)]),
+        // Only the alternatives other than the chosen text are kept.
+        Segment(
+          start: 0.66, end: 1.14,
+          words: [Word(text: " Fargate.", confidence: 0.532, start: 0.66, end: 1.14)],
+          alternatives: [" far gate."]),
+      ])
+  }
+
+  @Test func skipsResultsWithNoText() {
+    var builder = TranscriptBuilder()
+    #expect(builder.add(runs: [], start: 0, end: 1, alternatives: []) == "")
+    #expect(
+      builder.add(
+        runs: [Run(text: "  ", confidence: nil, start: nil, end: nil)], start: 1, end: 2,
+        alternatives: []) == "")
+    #expect(builder.segments.isEmpty)
+    #expect(builder.transcript(engine: "e", locale: "en-CA", microphones: []) == nil)
+  }
+
+  @Test func dropsTimesThatAreNotFinite() throws {
+    var builder = TranscriptBuilder()
+    _ = builder.add(
+      runs: [Run(text: "Hi.", confidence: .nan, start: .infinity, end: .nan)],
+      start: .nan, end: 1, alternatives: [])
+    #expect(
+      builder.segments == [Segment(start: nil, end: 1, words: [Word(text: "Hi.")])])
+    // So the transcript always encodes.
+    let transcript = try #require(builder.transcript(engine: "e", locale: "l", microphones: []))
+    _ = try transcript.jsonLine()
+  }
+}

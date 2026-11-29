@@ -11,7 +11,8 @@ package struct Transcript: Codable, Equatable, Sendable {
   /// The input devices that recorded, in the order used;
   /// more than one when the default input changed while recording.
   package var microphones: [String]
-  /// The whole text, as `zeg listen` prints it without `--json`.
+  /// The whole text, as `zeg listen` prints it without `--json`:
+  /// the segments' words joined, without the first segment's leading whitespace.
   package var text: String
   /// The finalized segments, in order.
   package var segments: [Segment]
@@ -29,16 +30,16 @@ package struct Transcript: Codable, Equatable, Sendable {
 
 /// A stretch of audio that the engine finalized as one result.
 package struct Segment: Codable, Equatable, Sendable {
-  /// Where the segment starts and ends in the recording, in seconds.
-  package var start: Double
-  package var end: Double
+  /// Where the segment starts and ends in the recording, in seconds, when known.
+  package var start: Double?
+  package var end: Double?
   /// The segment's words. Their texts, joined, give the segment's text exactly.
   package var words: [Word]
-  /// The engine's other transcriptions of the segment, best first;
-  /// nil when it offered none.
+  /// The engine's other transcriptions of the segment, in the engine's order;
+  /// nil when it offered nothing besides the text it chose.
   package var alternatives: [String]?
 
-  package init(start: Double, end: Double, words: [Word], alternatives: [String]? = nil) {
+  package init(start: Double?, end: Double?, words: [Word], alternatives: [String]? = nil) {
     self.start = start
     self.end = end
     self.words = words
@@ -64,6 +65,71 @@ package struct Word: Codable, Equatable, Sendable {
   }
 }
 
+/// Builds a ``Transcript`` from the engine's finalized results, one at a time.
+package struct TranscriptBuilder: Sendable {
+  /// One run of the engine's text, roughly a word, with what the engine said about it.
+  package struct Run: Sendable {
+    package var text: String
+    package var confidence: Double?
+    package var start: Double?
+    package var end: Double?
+
+    package init(text: String, confidence: Double?, start: Double?, end: Double?) {
+      self.text = text
+      self.confidence = confidence
+      self.start = start
+      self.end = end
+    }
+  }
+
+  package private(set) var text = ""
+  package private(set) var segments: [Segment] = []
+
+  package init() {}
+
+  /// Adds a finalized result and returns the text to print for it, which is empty
+  /// for a result with no words. Times and confidences keep three decimal places,
+  /// and a time that isn't a finite number becomes nil.
+  package mutating func add(
+    runs: [Run], start: Double?, end: Double?, alternatives: [String]
+  ) -> String {
+    let chosen = runs.map(\.text).joined()
+    var printed = chosen
+    if text.isEmpty {
+      printed = String(printed.drop(while: \.isWhitespace))
+    }
+    guard !printed.isEmpty else { return "" }
+    text += printed
+
+    func rounded(_ value: Double?) -> Double? {
+      guard let value, value.isFinite else { return nil }
+      return (value * 1000).rounded() / 1000
+    }
+    // The engine lists the text it chose among its alternatives; keep only the others.
+    let others = alternatives.filter { $0 != chosen }
+    segments.append(
+      Segment(
+        start: rounded(start),
+        end: rounded(end),
+        words: runs.map {
+          Word(
+            text: $0.text, confidence: rounded($0.confidence), start: rounded($0.start),
+            end: rounded($0.end))
+        },
+        alternatives: others.isEmpty ? nil : others
+      )
+    )
+    return printed
+  }
+
+  /// The transcript so far, or nil if nothing was heard.
+  package func transcript(engine: String, locale: String, microphones: [String]) -> Transcript? {
+    guard !text.isEmpty else { return nil }
+    return Transcript(
+      engine: engine, locale: locale, microphones: microphones, text: text, segments: segments)
+  }
+}
+
 extension Transcript {
   /// The transcript as one line of JSON, without the trailing newline.
   package func jsonLine() throws -> String {
@@ -75,5 +141,12 @@ extension Transcript {
   /// Parses what `zeg listen --json` printed.
   package static func parse(_ json: String) throws -> Transcript {
     try JSONDecoder().decode(Transcript.self, from: Data(json.utf8))
+  }
+
+  /// The `text` of a JSON object that isn't a whole transcript, such as one from
+  /// another zeg version, or nil if `json` isn't an object with a string `text`.
+  package static func text(ofPartial json: String) -> String? {
+    let object = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]
+    return object?["text"] as? String
   }
 }

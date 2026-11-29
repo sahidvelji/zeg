@@ -101,6 +101,7 @@ final class MicrophoneCapture: @unchecked Sendable {
   private var watchdog: (any DispatchSourceTimer)?
   private var defaultInputListener: AudioObjectPropertyListenerBlock?
   private var usedDeviceNames: [String] = []
+  private var lastUsedDevice = AudioDeviceID(kAudioObjectUnknown)
 
   // Shared with the audio thread, guarded by `lock`.
   private var activeGeneration = -1
@@ -195,9 +196,10 @@ final class MicrophoneCapture: @unchecked Sendable {
   }
 
   private func activate(_ engine: Engine) {
-    let name = Self.name(of: engine.inputDevice) ?? "unknown device \(engine.inputDevice)"
-    if usedDeviceNames.last != name {
-      usedDeviceNames.append(name)
+    // Devices are told apart by id, since two can share a name.
+    if engine.inputDevice != kAudioObjectUnknown, engine.inputDevice != lastUsedDevice {
+      lastUsedDevice = engine.inputDevice
+      usedDeviceNames.append(Self.name(of: engine.inputDevice) ?? "unnamed device")
     }
     lock.withLock {
       activeGeneration = engine.generation
