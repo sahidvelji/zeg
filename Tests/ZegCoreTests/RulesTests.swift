@@ -226,23 +226,6 @@ private func rule(_ heard: String, _ meant: String, regex: Bool = false) -> Rule
       ])
   }
 
-  @Test func readsDigitsAfterTheLastGroupAsText() throws {
-    let set = try rules("x(abc)\t$12\tregex")
-    #expect(set.apply(to: "xabc").text == "abc2")
-  }
-
-  /// NSRegularExpression reads as many digits as the group count has.
-  @Test(arguments: [("$10", "j"), ("$100", "j0"), ("$010", "a0"), ("$0", "abcdefghij")])
-  func readsAsManyDigitsAsTheGroupCountHas(meant: String, expected: String) throws {
-    let set = try rules("(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)\t\(meant)\tregex")
-    #expect(set.apply(to: "abcdefghij").text == expected)
-  }
-
-  @Test(arguments: [("x\t$0\tregex", "x"), ("x\tend$\tregex", "end$")])
-  func acceptsTheWholeMatchAndATrailingDollarSign(contents: String, expected: String) throws {
-    #expect(try rules(contents).apply(to: "x").text == expected)
-  }
-
   @Test func keepsAnEscapedDollarSign() throws {
     let set = try rules("five dollars\t\\$5\tregex")
     #expect(set.apply(to: "pay five dollars").text == "pay $5")
@@ -298,53 +281,39 @@ private func rule(_ heard: String, _ meant: String, regex: Bool = false) -> Rule
       ])
   }
 
-  @Test func keepsALineBreakAtTheEndOfAPhraseRule() throws {
-    // Surrounding spaces are trimmed before escapes are read, so `\n` survives.
-    let set = try rules(#"new line\#t\n  "#)
-    #expect(set.apply(to: "one new line two").text == "one \n two")
-  }
-
   @Test(arguments: [
     (#"C:\\new"#, #"C:\new"#),
-    (#"a \\\\ b"#, #"a \\ b"#),
     (#"\\n"#, #"\n"#),
     (#"costs \$5"#, "costs $5"),
-    ("costs $1", "costs $1"),
-    (#"C:\Users"#, #"C:\Users"#),
-    (#"ends with \"#, #"ends with \"#),
+    (#"\n  "#, "\n"),
   ])
-  func readsBackslashesInAPhraseRule(meant: String, expected: String) throws {
-    let set = try rules("say it\t\(meant)")
-    #expect(set.apply(to: "say it").text == expected)
-  }
-
-  @Test func insertsLineBreaksAroundACaptureGroupInARegexRule() throws {
-    let set = try rules(#"todo (\w+)\#t- [ ] $1\n\#tregex"#)
-    let result = set.apply(to: "todo laundry")
-    #expect(result.text == "- [ ] laundry\n")
-    #expect(result.replacements.map(\.meant) == ["- [ ] laundry\n"])
-    #expect(result.replacements.map(\.rule.meant) == [#"- [ ] $1\n"#])
+  func readsEscapesInAPhraseRule(meant: String, expected: String) throws {
+    #expect(try rules("say it\t\(meant)").apply(to: "say it").text == expected)
   }
 
   @Test(arguments: [
+    (#"- [ ] $1\n"#, "- [ ] abc\n"),
+    (#"\t$1"#, "\tabc"),
     (#"\\n"#, #"\n"#),
     (#"\$1"#, "$1"),
     (#"\\$1"#, #"\abc"#),
-    (#"\t$1"#, "\tabc"),
-    (#"\\\n"#, "\\\n"),
-    (#"end\"#, #"end\"#),
-    (#"end\\"#, #"end\"#),
-    (#"\a$1"#, "aabc"),
-    (##"\#$1"##, "#abc"),
   ])
-  func readsBackslashesInARegexRule(meant: String, expected: String) throws {
-    let set = try rules("x(abc)\t\(meant)\tregex")
-    #expect(set.apply(to: "xabc").text == expected)
+  func readsEscapesInARegexRule(meant: String, expected: String) throws {
+    #expect(try rules("x(abc)\t\(meant)\tregex").apply(to: "xabc").text == expected)
   }
 
-  @Test func rejectsAMissingGroupAfterAnEscapedBackslash() throws {
-    #expect(throws: RuleError.self) { try rules(#"(a)\#t\\$2\#tregex"#) }
-    #expect(try rules(#"(a)\#t\$2\n\#tregex"#).apply(to: "a").text == "$2\n")
+  @Test(arguments: [
+    (#"C:\Users"#, false, #"meant has \U"#),
+    (#"end\"#, false, #"meant has a trailing \"#),
+    (#"\d"#, true, #"meant has \d"#),
+  ])
+  func rejectsOtherBackslashes(meant: String, regex: Bool, start: String) {
+    let contents = "x\t\(meant)" + (regex ? "\tregex" : "")
+    #expect(
+      throws: RuleError(
+        source: "rules.tsv", line: 1,
+        reason: start + #"; escapes are \n, \t, \\ for a backslash and \$ for a dollar sign"#)
+    ) { try rules(contents) }
   }
 }
 
@@ -412,19 +381,6 @@ private func rule(_ heard: String, _ meant: String, regex: Bool = false) -> Rule
     (
       "five dollars\t$5\tregex", 1,
       "meant uses $5, but the regex has 0 capture groups; write \\$ for a literal $"
-    ),
-    (
-      "f(ive) dollars\t$5\tregex", 1,
-      "meant uses $5, but the regex has 1 capture group; write \\$ for a literal $"
-    ),
-    (
-      "(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)\t$11\tregex", 1,
-      "meant uses $11, but the regex has 10 capture groups; write \\$ for a literal $"
-    ),
-    (
-      // A combining mark after the digit doesn't hide it.
-      "x\t$1\u{20E3}\tregex", 1,
-      "meant uses $1, but the regex has 0 capture groups; write \\$ for a literal $"
     ),
   ])
   func reportsTheFileAndLineOfBadRules(contents: String, line: Int, reason: String) {

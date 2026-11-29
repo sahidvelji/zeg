@@ -6,8 +6,22 @@ driven from Hammerspoon.
 The name is Dutch for "say".
 
 **Experimental.**
-I build zeg for my own use.
-It may change without notice, and no support is promised.
+zeg may change without notice, and no support is promised.
+
+## Why zeg
+
+I built zeg for Macs that can't run third-party dictation apps,
+but it's meant to do more than fill that gap.
+It runs on-device and offline,
+and it keeps a detailed record of every dictation:
+each word's confidence and timing,
+the engine's alternative transcriptions,
+and which replacement rules changed what.
+That record is the groundwork for what's planned next:
+a corrections file, an agent skill for reviewing dictations,
+and accuracy reports that show which rules and engines are working.
+
+For everyday dictation I personally prefer [Wispr Flow](https://wisprflow.ai).
 
 ## Status
 
@@ -117,7 +131,7 @@ as in "Wait — — next."
 A third column of `regex` makes the first column
 a case-insensitive regular expression, applied after the phrase rules;
 `$1` inserts a capture group, and `\$` a literal `$`.
-Regex columns keep their spaces exactly as written,
+Regex columns are used exactly as written, spaces included,
 and an empty second column deletes only what the regex matched.
 To start a regex with `#`, write `\#`,
 since a line starting with `#` is a comment.
@@ -125,35 +139,18 @@ When two rules have the same first column, the later one wins.
 
 ### Snippets
 
-A rule can insert longer text, such as a sign-off,
-when you say a trigger phrase.
-In the second column, `\n` is a line break and `\t` a tab:
+In the second column, `\n` is a line break and `\t` a tab,
+so a spoken phrase can insert longer text:
 
 ```tsv
 sign off	Cheers,\nThe team
-\s*todo (\w+)\.?	\n- [ ] $1	regex
 ```
 
-Saying "Thanks for the help. Sign off" then gives two lines:
-"Thanks for the help. Cheers," and "The team".
-The text is inserted exactly as written, never capitalized,
-and only the spoken phrase is replaced:
-the spaces and punctuation around it stay,
-so "Sign off." ends in "The team.",
-and a phrase rule whose snippet starts with `\n`
-leaves a space at the end of the line before it,
-as one ending in `\n` does at the start of the next line.
-The regex rule takes the spaces before "todo"
-and the period that usually ends a dictation,
-so "Buy milk. Todo laundry." becomes "Buy milk." and "- [ ] laundry"
-on two lines.
-
-Write `\\` for a backslash, so `C:\\new` gives `C:\new`,
-and `\$` for a dollar sign, which only matters in regex rules,
-where `$1` inserts a capture group.
-Any other backslash stays as written in a phrase rule, as in `C:\Users`,
-and makes the next character literal in a regex rule,
-where a trailing backslash stays.
+Saying "Thanks for the help. Sign off" then gives
+"Thanks for the help. Cheers," and "The team" on two lines.
+Write `\\` for a backslash and `\$` for a dollar sign;
+any other backslash is an error,
+and so stops the rule file from loading.
 
 ## History
 

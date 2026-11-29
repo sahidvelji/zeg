@@ -69,14 +69,12 @@ package struct RuleError: Error, Equatable, CustomStringConvertible {
 ///
 /// Regex rules then run in file order on the result, ignoring case;
 /// `$1` in `meant` inserts the first capture group.
-/// Their columns keep their spaces exactly as written,
+/// Their columns are used exactly as written, including spaces,
 /// and an empty `meant` deletes only what the regex matched.
 /// When two rules have the same `heard`, the later one wins.
 ///
-/// In `meant`, `\n` is a line break and `\t` a tab, so a rule can insert a snippet;
-/// `\\` is a backslash and `\$` a dollar sign.
-/// Any other backslash is kept as written in a phrase rule,
-/// and in a regex rule makes the next character literal.
+/// In `meant`, `\n` is a line break, `\t` a tab, `\\` a backslash and `\$` a dollar sign,
+/// so a rule can insert a snippet; any other backslash is an error.
 package struct RuleSet {
   private struct PhraseRule {
     let words: [String]
@@ -191,7 +189,7 @@ package struct RuleSet {
         PhraseRule(
           words: words.map(\.normalized),
           allowsBreakBefore: words.map(\.startsSentence),
-          meant: unescape(meant, isTemplate: false),
+          meant: try unescape(meant, isTemplate: false, fail: fail),
           rule: Rule(heard: heard, meant: meant, regex: false, file: location.source)
         )
       )
@@ -214,11 +212,11 @@ package struct RuleSet {
     } catch {
       throw fail("invalid regex: \(heard)")
     }
-    let template = unescape(meant, isTemplate: true)
-    if let group = missingGroupReference(in: template, groupCount: regex.numberOfCaptureGroups) {
+    let template = try unescape(meant, isTemplate: true, fail: fail)
+    if let group = highestGroupReference(in: template), group > regex.numberOfCaptureGroups {
       throw fail(
-        "meant uses $\(group), but the regex has \(regex.numberOfCaptureGroups) capture"
-          + " group\(regex.numberOfCaptureGroups == 1 ? "" : "s"); write \\$ for a literal $"
+        "meant uses $\(group), but the regex has \(regex.numberOfCaptureGroups) capture groups;"
+          + " write \\$ for a literal $"
       )
     }
     return .regex(
@@ -231,73 +229,58 @@ package struct RuleSet {
     )
   }
 
-  /// Turns `\n` and `\t` in a meant column into a line break and a tab.
-  ///
-  /// For a phrase rule, `\\` and `\$` become `\` and `$`, and any other backslash stays.
-  /// A regex rule's template keeps every other escape, `\\` and `\$` included,
-  /// for NSRegularExpression, which reads a backslash as making the next character literal;
-  /// a trailing backslash is escaped so it stays.
-  /// Escapes are read left to right, so `\\n` is a backslash followed by `n`.
-  /// Like NSRegularExpression, it reads Unicode scalars, so a combining mark
-  /// after a backslash is what the backslash escapes.
-  private static func unescape(_ meant: String, isTemplate: Bool) -> String {
-    var result = String.UnicodeScalarView()
-    var scalars = meant.unicodeScalars.makeIterator()
-    while let scalar = scalars.next() {
-      guard scalar == "\\" else {
-        result.append(scalar)
+  /// Reads the escapes in a meant column: `\n` and `\t` become a line break and a tab.
+  /// `\\` and `\$` become a backslash and a dollar sign, except in a regex rule's template,
+  /// which keeps them for NSRegularExpression to read the same way.
+  private static func unescape(
+    _ meant: String,
+    isTemplate: Bool,
+    fail: (String) -> RuleError
+  ) throws -> String {
+    var result = ""
+    var characters = meant.makeIterator()
+    while let character = characters.next() {
+      guard character == "\\" else {
+        result.append(character)
         continue
       }
-      guard let next = scalars.next() else {
-        // A template would drop a trailing backslash, so escape it to keep it as written.
-        result.append(contentsOf: isTemplate ? "\\\\".unicodeScalars : "\\".unicodeScalars)
-        break
-      }
-      switch next {
+      switch characters.next() {
       case "n": result.append("\n")
       case "t": result.append("\t")
-      case "\\", "$":
-        // NSRegularExpression reads these escapes itself, giving the same result.
-        if isTemplate { result.append(scalar) }
+      case let next? where next == "\\" || next == "$":
+        if isTemplate { result.append(character) }
         result.append(next)
-      default:
-        result.append(scalar)
-        result.append(next)
+      case let next:
+        let escape = next.map { "\\\($0)" } ?? "a trailing \\"
+        throw fail(
+          "meant has \(escape); escapes are \\n, \\t,"
+            + " \\\\ for a backslash and \\$ for a dollar sign")
       }
     }
-    return String(result)
+    return result
   }
 
-  /// Returns the first `$N` in a replacement template that names a missing capture group,
-  /// ignoring escaped `\$`.
-  ///
-  /// Like NSRegularExpression, it reads up to as many digits as the group count has,
-  /// at least one, so with 1 group `$12` is group 1 followed by "2",
-  /// and with 10 groups `$11` is a missing group 11.
-  private static func missingGroupReference(in template: String, groupCount: Int) -> Int? {
-    let maxDigits = String(groupCount).count
-    var scalars = template.unicodeScalars.makeIterator()
-    var pending = scalars.next()
-    while let scalar = pending {
-      pending = scalars.next()
-      if scalar == "\\" {
-        pending = scalars.next()
-      } else if scalar == "$" {
-        var group: Int?
-        var digits = 0
-        while digits < maxDigits, let next = pending, let digit = asciiDigit(next) {
-          group = (group ?? 0) * 10 + digit
-          digits += 1
-          pending = scalars.next()
+  /// Returns the highest `$N` in a replacement template, ignoring escaped `\$`.
+  private static func highestGroupReference(in template: String) -> Int? {
+    var highest: Int?
+    var characters = template.makeIterator()
+    var pending = characters.next()
+    while let character = pending {
+      pending = characters.next()
+      if character == "\\" {
+        pending = characters.next()
+      } else if character == "$" {
+        var digits = ""
+        while let next = pending, next.isASCII, next.isNumber {
+          digits.append(next)
+          pending = characters.next()
         }
-        if let group, group > groupCount { return group }
+        if let group = Int(digits) {
+          highest = max(highest ?? group, group)
+        }
       }
     }
-    return nil
-  }
-
-  private static func asciiDigit(_ scalar: Unicode.Scalar) -> Int? {
-    ("0"..."9").contains(scalar) ? Int(scalar.value - Unicode.Scalar("0").value) : nil
+    return highest
   }
 
   // MARK: Phrase rules
