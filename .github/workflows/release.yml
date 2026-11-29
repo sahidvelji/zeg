@@ -102,7 +102,7 @@ jobs:
   publish:
     name: publish
     needs: [plan, release]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: write # create the tag and release
@@ -121,7 +121,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "v$VERSION" \
-            "release/zeg-$VERSION-macos-arm64.tar.gz" \
+            release/zeg-*.tar.gz \
             release/packslip.sigstore.json \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "v$VERSION" --notes-file release/notes.md
