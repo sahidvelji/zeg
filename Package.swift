@@ -19,7 +19,8 @@ let package = Package(
     .executable(name: "zeg", targets: ["zeg"])
   ],
   dependencies: [
-    .package(url: "https://github.com/apple/swift-argument-parser.git", from: "1.6.0")
+    .package(url: "https://github.com/apple/swift-argument-parser.git", from: "1.6.0"),
+    .package(url: "https://github.com/dduan/TOMLDecoder.git", from: "0.4.5"),
   ],
   targets: [
     .executableTarget(
@@ -30,7 +31,11 @@ let package = Package(
       ],
       swiftSettings: swiftSettings
     ),
-    .target(name: "ZegCore", swiftSettings: swiftSettings),
+    .target(
+      name: "ZegCore",
+      dependencies: [.product(name: "TOMLDecoder", package: "TOMLDecoder")],
+      swiftSettings: swiftSettings
+    ),
     .testTarget(
       name: "ZegCoreTests",
       dependencies: ["ZegCore"],

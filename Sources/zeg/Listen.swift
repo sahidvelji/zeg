@@ -5,6 +5,7 @@
 import ArgumentParser
 import Foundation
 import Speech
+import ZegCore
 
 /// The pipe the SIGINT handler writes to; a C signal handler can't capture context.
 nonisolated(unsafe) private var stopRequestWriteFD: Int32 = -1
@@ -22,12 +23,16 @@ struct Listen: AsyncParsableCommand {
 
   static let fallbackLocale = Locale(identifier: "en-US")
 
+  @OptionGroup var options: ConfigOptions
+
   @Option(
     name: .shortAndLong,
-    help: "The locale to transcribe, as a BCP 47 tag. Falls back to en-US if unsupported.",
-    transform: Locale.init(identifier:)
+    help: """
+      The locale to transcribe, as a BCP 47 tag, overriding the config. \
+      Falls back to en-US if unsupported.
+      """
   )
-  var locale = Locale(identifier: "en-CA")
+  var locale: String?
 
   @MainActor
   func run() async throws {
@@ -41,7 +46,8 @@ struct Listen: AsyncParsableCommand {
     guard SpeechTranscriber.isAvailable else {
       throw ListenError.speechTranscriberUnavailable
     }
-    let locale = try await Self.supportedLocale(for: locale)
+    let config = options.load()
+    let locale = try await Self.supportedLocale(for: Locale(identifier: locale ?? config.locale))
 
     // Only a few locales can be reserved at once; free the others for this one.
     let tag = locale.identifier(.bcp47)
