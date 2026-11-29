@@ -161,6 +161,27 @@ EOF
   newest_record_matches '.segments.speechtranscriber == [{end: 1.2, start: 0, words: [{confidence: 0.9, end: 1.2, start: 0, text: "I use dynamo db."}]}]'
 }
 
+@test "zeg check prints nothing when the config and rules load" {
+  run --separate-stderr "$zeg" check --config config.toml
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [ -z "$stderr" ]
+}
+
+@test "zeg check fails on a broken rule file, naming the file and line" {
+  printf 'dynamo db\tDynamoDB\nno tab here\n' >rules.tsv
+  run --separate-stderr "$zeg" check --config config.toml
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"rules.tsv:2:"* ]]
+}
+
+@test "zeg check fails on a mistake in the config" {
+  printf 'replacements = ["rules.tsv"]\nbogus = 1\n' >config.toml
+  run --separate-stderr "$zeg" check --config config.toml
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *'unknown key "bogus"'* ]]
+}
+
 @test "zsh completion script parses and offers every subcommand" {
   "$zeg" --generate-completion-script zsh >completion.zsh
   [ "$(head --lines=1 completion.zsh)" = "#compdef zeg" ]

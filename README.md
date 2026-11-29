@@ -38,11 +38,14 @@ Early development.
   the engine's alternative transcriptions,
   and the locale and microphones used,
   and `zeg finish` keeps them in history.
+- `zeg check`: loads the config and rule files the way `zeg finish` does,
+  printing nothing if they load,
+  or the first mistake and exit status 1 if not.
+  Run it after editing a rule file.
 
 Planned:
 
-- `zeg history`: browse past dictations
-- `zeg doctor`: check the microphone, speech model, permissions and config
+- a Hammerspoon Spoon with the start and stop hotkey, a recording pill and paste-back
 
 ## Installing
 
