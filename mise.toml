@@ -58,6 +58,8 @@ grep --quiet "\"rule\":{\"file\":\"$tmp/rules.tsv\",\"heard\":\"dynamo db\"" "$t
   { echo "zeg finish recorded no rule for the replacement"; exit 1; }
 grep --quiet "\"zeg_version\":\"$(.build/release/zeg --version)\"" "$tmp/history.jsonl" ||
   { echo "zeg finish recorded no zeg version"; exit 1; }
+grep --quiet '"macos_version":"[0-9]*\.[0-9]*\.[0-9]*"' "$tmp/history.jsonl" ||
+  { echo "zeg finish recorded no macOS version"; exit 1; }
 # A negative duration, even as a separate argument, is dropped, never the dictation.
 printf 'A made-up second line.\n' |
   .build/release/zeg finish --config "$tmp/config.toml" --duration -2.5 --app '' >/dev/null 2>&1
@@ -67,6 +69,15 @@ tail -n 1 "$tmp/history.jsonl" | grep --quiet '"warnings":\["ignoring duration -
   { echo "zeg finish did not record the duration warning"; exit 1; }
 ! tail -n 1 "$tmp/history.jsonl" | grep --quiet '"app"' ||
   { echo "zeg finish recorded an empty app"; exit 1; }
+# A broken rule file and an unknown config key are recorded as warnings.
+printf 'no tab here\n' >"$tmp/broken.tsv"
+printf 'replacements = ["broken.tsv"]\nhistory = "history.jsonl"\nbogus = 1\n' >"$tmp/broken.toml"
+printf 'A made-up third line.\n' |
+  .build/release/zeg finish --config "$tmp/broken.toml" >/dev/null 2>&1
+tail -n 1 "$tmp/history.jsonl" | grep --quiet 'using the default instead' ||
+  { echo "zeg finish did not record the config warning"; exit 1; }
+tail -n 1 "$tmp/history.jsonl" | grep --quiet 'applying no replacement rules' ||
+  { echo "zeg finish did not record the rule file warning"; exit 1; }
 
 # Each shell's completion script generates and offers every subcommand
 # that zeg --help lists.
