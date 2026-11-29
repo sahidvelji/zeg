@@ -54,6 +54,11 @@ printf 'I use dynamo db daily.\n' |
   { echo "unexpected zeg finish output: $(cat "$tmp/out")"; exit 1; }
 grep --quiet '"final":"I use DynamoDB daily."' "$tmp/history.jsonl" ||
   { echo "zeg finish wrote no history record"; exit 1; }
+# A negative duration, even as a separate argument, is dropped, never the dictation.
+printf 'A made-up second line.\n' |
+  .build/release/zeg finish --config "$tmp/config.toml" --duration -2.5 >/dev/null 2>&1
+grep --quiet '"final":"A made-up second line."' "$tmp/history.jsonl" ||
+  { echo "zeg finish lost a dictation with a negative duration"; exit 1; }
 
 # Each shell's completion script generates and offers every subcommand
 # that zeg --help lists.

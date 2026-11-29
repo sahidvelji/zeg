@@ -42,6 +42,8 @@ package func finish(
     warnings.append(
       "ignoring duration \(value); it must be a finite number of seconds, zero or more")
     duration = nil
+  } else if duration == 0 {
+    duration = 0  // records -0.0 as 0
   }
 
   let record = HistoryRecord(
