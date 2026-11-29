@@ -81,7 +81,7 @@
             "type": "string"
           },
           "rule": {
-            "description": "The rule that made the replacement, as written in its file when the record was made. Search the file for its text to find it.",
+            "description": "The rule that made the replacement, as written in its file when the record was made: a phrase rule's columns trimmed of surrounding spaces, a regex rule's exactly. Search the file for its text to find it.",
             "type": "object",
             "required": [
               "heard",
@@ -91,7 +91,7 @@
             ],
             "properties": {
               "heard": {
-                "description": "The rule's heard column: a phrase, or a regex when regex is true. Surrounding spaces are trimmed from a phrase.",
+                "description": "The rule's heard column: a phrase, or a regex when regex is true.",
                 "type": "string"
               },
               "meant": {
@@ -103,7 +103,7 @@
                 "type": "boolean"
               },
               "file": {
-                "description": "The absolute path of the rule file.",
+                "description": "The rule file's path, as zeg resolved it from the config: absolute, with ~ expanded.",
                 "type": "string",
                 "examples": [
                   "/Users/me/.config/zeg/replacements.tsv"
@@ -136,7 +136,7 @@
       }
     },
     "zeg_version": {
-      "description": "The version of zeg that made the record.",
+      "description": "The version of zeg that made the record. Builds made outside the release workflow report the development version in Sources/ZegCore/Version.swift.",
       "type": "string",
       "examples": [
         "0.3.0"
@@ -147,7 +147,8 @@
       "type": "string",
       "examples": [
         "26.1.0"
-      ]
+      ],
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
     },
     "macos_build": {
       "description": "The macOS build, which tells apart updates with the same version, when known.",

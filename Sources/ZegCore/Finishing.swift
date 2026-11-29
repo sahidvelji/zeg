@@ -62,7 +62,7 @@ package func finish(
     duration = 0  // records -0.0 as 0
   }
 
-  let app = app?.trimmingCharacters(in: .whitespaces)
+  let app = app?.trimmingCharacters(in: .whitespacesAndNewlines)
   let record = HistoryRecord(
     raw: raw,
     transcript: transcript,

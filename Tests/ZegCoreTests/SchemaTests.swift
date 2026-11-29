@@ -18,6 +18,26 @@ private func properties(_ schema: [String: Any]) throws -> [String: [String: Any
   try #require(schema["properties"] as? [String: [String: Any]])
 }
 
+/// The JSON Schema type of a value from JSONSerialization.
+private func jsonType(_ value: Any) -> String {
+  // JSONSerialization gives booleans as NSNumber, so tell them apart first.
+  if CFGetTypeID(value as CFTypeRef) == CFBooleanGetTypeID() { return "boolean" }
+  return switch value {
+  case is String: "string"
+  case is [Any]: "array"
+  case is [String: Any]: "object"
+  default: "number"
+  }
+}
+
+/// Checks that each field of `object` has the type `schema` gives it.
+private func expectTypes(of object: [String: Any], match schema: [String: Any]) throws {
+  let properties = try properties(schema)
+  for (field, value) in object {
+    #expect(properties[field]?["type"] as? String == jsonType(value), "\(field)")
+  }
+}
+
 @Suite struct ConfigSchemaTests {
   @Test func describesEveryConfigKey() throws {
     let schema = try schema("config.schema.json")
@@ -73,15 +93,10 @@ private func properties(_ schema: [String: Any]) throws -> [String: [String: Any
   @Test func typesEachFieldAsZegWritesIt() throws {
     let properties = try properties(schema("history-record.schema.json"))
     let full = try record(full: true)
-    for (field, value) in full {
-      let type =
-        switch value {
-        case is String: "string"
-        case is [Any]: "array"
-        case is [String: Any]: "object"
-        default: "number"
-        }
-      #expect(properties[field]?["type"] as? String == type, "\(field)")
+    try expectTypes(of: full, match: schema("history-record.schema.json"))
+    let warningItems = try #require(properties["warnings"]?["items"] as? [String: Any])
+    for warning in try #require(full["warnings"] as? [Any]) {
+      #expect(warningItems["type"] as? String == jsonType(warning))
     }
     // finish drops a negative duration and keeps zero.
     #expect(properties["duration_s"]?["minimum"] as? Int == 0)
@@ -101,6 +116,8 @@ private func properties(_ schema: [String: Any]) throws -> [String: [String: Any
       let rule = try #require(replacement["rule"] as? [String: Any])
       #expect(Set(rule.keys) == Set(try properties(ruleSchema).keys))
       #expect(Set(rule.keys) == Set(try #require(ruleSchema["required"] as? [String])))
+      try expectTypes(of: replacement, match: item)
+      try expectTypes(of: rule, match: ruleSchema)
     }
   }
 
@@ -116,6 +133,13 @@ private func properties(_ schema: [String: Any]) throws -> [String: [String: Any
     let schema = try schema("history-record.schema.json")
     let required = try #require(schema["required"] as? [String])
     #expect(Set(try record(full: false).keys) == Set(required))
+  }
+
+  @Test func matchesTheMacOSVersionZegRecords() throws {
+    let version = try #require(
+      try properties(schema("history-record.schema.json"))["macos_version"])
+    let pattern = try Regex(try #require(version["pattern"] as? String))
+    #expect(try pattern.wholeMatch(in: Platform.current.macOSVersion) != nil)
   }
 
   @Test func matchesTheIdsZegMakes() throws {

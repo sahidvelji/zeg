@@ -79,11 +79,17 @@ import ZegCore
     #expect(record.macOSBuild == "25B78")
   }
 
-  @Test(arguments: ["", "  "])
+  @Test(arguments: ["", "  ", "\n"])
   func dropsAnEmptyApp(app: String) throws {
     let (config, history) = try setUp()
     _ = finish(input: "hello", config: config, historyPath: history, app: app)
     #expect(try onlyRecord(history).app == nil)
+  }
+
+  @Test func trimsTheApp() throws {
+    let (config, history) = try setUp()
+    _ = finish(input: "hello", config: config, historyPath: history, app: " com.example.editor\n")
+    #expect(try onlyRecord(history).app == "com.example.editor")
   }
 
   @Test func keepsTheTextWhenHistoryCantBeWritten() throws {
