@@ -39,12 +39,6 @@ which mise checks was signed by this repository's GitHub Actions
 before installing.
 With mise activated in your shell,
 zeg's completions then work with no setup.
-`mise use --global github:sahidvelji/zeg` also works,
-checking the archive against its GitHub build attestation,
-but brings no completions.
-mise skips releases less than a day old by default;
-name the version, as in `packslip:github.com/sahidvelji/zeg@0.2.0`,
-to install a newer one.
 A release is published automatically for every change merged to `main`
 that adds a feature or fixes a bug.
 Releases are built on macOS 26 for Apple silicon and are not notarized.
