@@ -1,30 +1,63 @@
 name: release
 
+# Every push to main that holds a feat, fix or perf commit since the last
+# release publishes a new version; cliff.toml decides which commits count.
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
 
 permissions:
   contents: read
 
-# Releases run one at a time, and none is skipped.
+# Releases run one at a time, in merge order, and none is skipped.
 concurrency:
   group: ${{ github.workflow }}
   cancel-in-progress: false
   queue: max
 
 jobs:
-  release:
-    name: release
+  plan:
+    name: plan
     runs-on: macos-26
-    timeout-minutes: 15
-    permissions:
-      contents: write # create the release
-      id-token: write # OIDC token to sign the attestation, which mise verifies
-      attestations: write # store the attestation
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # git-cliff needs every commit and tag to work out the next version.
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Only git-cliff, so a push that releases nothing skips installing Swift.
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        with:
+          cache: false
+          install_args: git-cliff
+
+      - name: Work out the version
+        id: version
+        shell: bash
+        run: |
+          version="$(mise run next-version)"
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+
+  release:
+    name: release
+    needs: plan
+    if: ${{ needs.plan.outputs.version != '' }}
+    runs-on: macos-26
+    timeout-minutes: 15
+    permissions:
+      contents: write # create the tag and release
+      id-token: write # OIDC token to sign the attestation, which mise verifies
+      attestations: write # store the attestation
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
           persist-credentials: false
 
       # No cache: a poisoned entry could end up in the published binary.
@@ -38,10 +71,8 @@ jobs:
       - name: Build the archive
         id: dist
         shell: bash
-        env:
-          TAG: ${{ github.ref_name }}
         run: |
-          archive="$(mise run dist "${TAG#v}" | tail -n 1)"
+          archive="$(mise run dist "$VERSION" | tail -n 1)"
           echo "archive=$archive" >>"$GITHUB_OUTPUT"
 
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
@@ -52,11 +83,10 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
           ARCHIVE: ${{ steps.dist.outputs.archive }}
-        # A version with a suffix, such as 0.2.0-rc.1, is a prerelease,
-        # which mise skips when installing the latest version.
         run: |
-          flags=(--verify-tag --generate-notes)
-          if [[ "$TAG" == *-* ]]; then flags+=(--prerelease); fi
-          gh release create "$TAG" "$ARCHIVE" "${flags[@]}"
+          notes="$(mktemp)"
+          mise exec -- git-cliff --unreleased --tag "v$VERSION" --strip all \
+            >"$notes"
+          gh release create "v$VERSION" "$ARCHIVE" \
+            --target "$GITHUB_SHA" --title "v$VERSION" --notes-file "$notes"
