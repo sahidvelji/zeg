@@ -36,6 +36,11 @@
         "pattern": "^~[^/]"
       },
       "default": "~/.local/share/zeg/history.jsonl"
+    },
+    "voice_processing": {
+      "description": "Whether zeg listen cleans up the microphone signal with Apple's voice processing. It reduces echo and noise and keeps the microphone usable while a video call processes it too, but recording starts about half a second later.",
+      "type": "boolean",
+      "default": true
     }
   }
 }

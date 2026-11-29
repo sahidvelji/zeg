@@ -85,6 +85,7 @@ struct Listen: AsyncParsableCommand {
     let (inputSequence, inputContinuation) = AsyncStream.makeStream(of: AnalyzerInput.self)
     let capture = try MicrophoneCapture(
       targetFormat: targetFormat,
+      voiceProcessing: config.voiceProcessing,
       inputContinuation: inputContinuation
     )
     let output = Task { [json] in await Self.collectResults(of: transcriber, printing: !json) }

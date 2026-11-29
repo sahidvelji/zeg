@@ -25,6 +25,7 @@ package struct ConfigError: Error, Equatable, CustomStringConvertible {
 /// locale = "en-CA"
 /// replacements = ["replacements.tsv", "~/private/replacements.tsv"]
 /// history = "~/.local/share/zeg/history.jsonl"
+/// voice_processing = true
 /// ```
 ///
 /// Relative paths are relative to the config file's directory, and `~` is the home directory.
@@ -35,14 +36,21 @@ package struct Config: Equatable, Sendable {
   package var replacements: [String]
   /// The history file.
   package var history: String
+  /// Whether `zeg listen` cleans up the microphone signal with Apple's voice processing,
+  /// which reduces echo and noise and keeps the microphone usable while a video call
+  /// processes it too, but delays the start of recording by about half a second.
+  package var voiceProcessing: Bool
 
   /// The settings a config file may contain.
-  package static let keys = ["locale", "replacements", "history"]
+  package static let keys = ["locale", "replacements", "history", "voice_processing"]
 
-  package init(locale: String, replacements: [String], history: String) {
+  package init(
+    locale: String, replacements: [String], history: String, voiceProcessing: Bool = true
+  ) {
     self.locale = locale
     self.replacements = replacements
     self.history = history
+    self.voiceProcessing = voiceProcessing
   }
 
   /// Loads the config file at `path`, or the default file if `path` is nil,
@@ -152,6 +160,14 @@ package struct Config: Equatable, Sendable {
       })
     {
       config.history = history
+    }
+    if let voiceProcessing = try setting(
+      "voice_processing", typeError: "voice_processing must be true or false",
+      {
+        try table.bool(forKey: "voice_processing")
+      })
+    {
+      config.voiceProcessing = voiceProcessing
     }
     return config
   }

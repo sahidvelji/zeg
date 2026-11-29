@@ -24,16 +24,21 @@ import Speech
 /// processed, gain-controlled audio and coexists with other voice-processing clients), restarts
 /// or rebuilds the engine when the configuration or default input device changes, and runs a
 /// watchdog that rebuilds the engine whenever buffers stop arriving for any reason.
+/// Voice processing can be turned off, since enabling it delays the start by about half a
+/// second.
 final class MicrophoneCapture: @unchecked Sendable {
   // MARK: Lifecycle
 
-  init(targetFormat: AVAudioFormat, inputContinuation: AsyncStream<AnalyzerInput>.Continuation)
-    throws
-  {
+  init(
+    targetFormat: AVAudioFormat,
+    voiceProcessing: Bool,
+    inputContinuation: AsyncStream<AnalyzerInput>.Continuation
+  ) throws {
     self.targetFormat = targetFormat
+    self.voiceProcessing = voiceProcessing
     self.inputContinuation = inputContinuation
     try queue.sync {
-      active = try makeEngine(voiceProcessing: true)
+      active = try makeEngine(voiceProcessing: voiceProcessing)
     }
   }
 
@@ -44,6 +49,8 @@ final class MicrophoneCapture: @unchecked Sendable {
   // MARK: Internal
 
   let targetFormat: AVAudioFormat
+  /// Whether engines enable voice processing.
+  let voiceProcessing: Bool
   let inputContinuation: AsyncStream<AnalyzerInput>.Continuation
 
   /// The names of the input devices captured from, in the order used.
@@ -250,11 +257,12 @@ final class MicrophoneCapture: @unchecked Sendable {
 
     // If voice processing keeps failing on this device, alternate with plain capture so we
     // always end up with some working input.
-    let voiceProcessing = consecutiveFailures < 2 || consecutiveFailures.isMultiple(of: 2)
+    let useVoiceProcessing =
+      voiceProcessing && (consecutiveFailures < 2 || consecutiveFailures.isMultiple(of: 2))
 
     var candidate: Engine?
     do {
-      let engine = try makeEngine(voiceProcessing: voiceProcessing)
+      let engine = try makeEngine(voiceProcessing: useVoiceProcessing)
       candidate = engine
       try engine.engine.start()
     } catch {

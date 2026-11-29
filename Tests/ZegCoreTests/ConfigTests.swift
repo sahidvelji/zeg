@@ -68,7 +68,9 @@ private func write(_ contents: String, to path: String) throws {
     #expect(
       throws: ConfigError(
         path: "/c/config.toml",
-        reason: "unknown key \"replacement\"; expected locale, replacements, history"
+        reason: """
+          unknown key "replacement"; expected locale, replacements, history, voice_processing
+          """
       )
     ) {
       try Config.parse("replacement = []", path: "/c/config.toml", environment: ["HOME": "/h"])
@@ -82,11 +84,20 @@ private func write(_ contents: String, to path: String) throws {
     ("replacements = \"one.tsv\"", "replacements must be an array of strings"),
     ("replacements = [1]", "replacements must be an array of strings"),
     ("[replacements]\na = 1", "replacements must be an array of strings"),
+    ("voice_processing = \"no\"", "voice_processing must be true or false"),
+    ("voice_processing = 0", "voice_processing must be true or false"),
   ])
   func explainsValuesOfTheWrongType(text: String, reason: String) {
     #expect(throws: ConfigError(path: "/c/config.toml", reason: reason)) {
       try Config.parse(text, path: "/c/config.toml", environment: ["HOME": "/h"])
     }
+  }
+
+  @Test func turnsVoiceProcessingOff() throws {
+    #expect(Config.defaults(environment: ["HOME": "/h"]).voiceProcessing)
+    let config = try Config.parse(
+      "voice_processing = false", path: "/c/config.toml", environment: ["HOME": "/h"])
+    #expect(!config.voiceProcessing)
   }
 
   @Test func rejectsInvalidTOML() {
