@@ -121,13 +121,8 @@ struct Listen: AsyncParsableCommand {
       let transcript = builder.transcript(
         engine: HistoryRecord.speechTranscriber, locale: tag, microphones: capture.deviceNames)
     {
-      do {
-        FileHandle.standardOutput.write(Data((try transcript.jsonLine() + "\n").utf8))
-      } catch {
-        // zeg finish --json takes input that isn't JSON as plain text.
-        printError("warning: \(error); printing only the text")
-        FileHandle.standardOutput.write(Data((transcript.text + "\n").utf8))
-      }
+      // The builder keeps only finite numbers, so encoding can't fail.
+      FileHandle.standardOutput.write(Data((try transcript.jsonLine() + "\n").utf8))
     }
     if let error = finishError ?? resultsError { throw error }
   }
