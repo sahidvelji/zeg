@@ -81,6 +81,7 @@ Every setting is optional; these are the defaults:
 locale = "en-CA"  # BCP 47 tag; an unsupported locale is an error
 replacements = ["replacements.tsv"]  # rule files, applied in order
 history = "~/.local/share/zeg/history.jsonl"
+voice_processing = true
 ```
 
 Relative paths are relative to the config file's directory,
@@ -88,6 +89,15 @@ so by default the rule file is `~/.config/zeg/replacements.tsv`,
 next to `config.toml`.
 Rule files that don't exist are skipped,
 so one config works on machines with different rule files.
+
+`voice_processing` cleans up the microphone signal
+with Apple's voice processing, as video calls do.
+It reduces echo and background noise
+and keeps the microphone loud enough to transcribe
+while a video call is using it.
+Turning it off starts recording about half a second sooner,
+so the first words are less likely to be cut off.
+
 A mistake in the config or a rule file,
 such as an unknown key, a value of the wrong type or a line without a tab,
 is an error that names the file:

@@ -62,6 +62,11 @@ private func expectTypes(of object: [String: Any], match schema: [String: Any]) 
     let locale = try #require(try properties(schema("config.schema.json"))["locale"])
     #expect(locale["default"] as? String == Config.defaults(environment: [:]).locale)
   }
+
+  @Test func givesTheDefaultVoiceProcessing() throws {
+    let property = try #require(try properties(schema("config.schema.json"))["voice_processing"])
+    #expect(property["default"] as? Bool == Config.defaults(environment: [:]).voiceProcessing)
+  }
 }
 
 @Suite struct HistoryRecordSchemaTests {
