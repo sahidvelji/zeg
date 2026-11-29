@@ -1,0 +1,11 @@
+# What each release's packslip manifest declares besides the archive,
+# read by the release workflow's jdx/packslip step.
+# The workflow sets the project, version, URLs and source commit.
+bin = ["zeg"]
+
+# mise runs this on the first Tab and caches the script per release and shell.
+[[resource]]
+kind = "completion"
+bin = "zeg"
+shells = ["bash", "zsh", "fish"]
+exec = ["zeg", "--generate-completion-script", "{shell}"]

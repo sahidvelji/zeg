@@ -31,10 +31,14 @@ With [mise](https://mise.jdx.dev),
 from the [GitHub releases](https://github.com/sahidvelji/zeg/releases):
 
 ```sh
-mise use --global github:sahidvelji/zeg
+mise use --global packslip:github.com/sahidvelji/zeg
 ```
 
-mise checks the archive against its GitHub build attestation.
+Each release carries a signed [packslip](https://packslip.dev) manifest,
+which mise checks was signed by this repository's GitHub Actions
+before installing.
+With mise activated in your shell,
+zeg's completions then work with no setup.
 A release is published automatically for every change merged to `main`
 that adds a feature or fixes a bug.
 Releases are built on macOS 26 for Apple silicon and are not notarized.
