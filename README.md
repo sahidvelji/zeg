@@ -6,8 +6,22 @@ driven from Hammerspoon.
 The name is Dutch for "say".
 
 **Experimental.**
-I build zeg for my own use.
-It may change without notice, and no support is promised.
+zeg may change without notice, and no support is promised.
+
+## Why zeg
+
+I built zeg for Macs that can't run third-party dictation apps,
+but it's meant to do more than fill that gap.
+It runs on-device and offline,
+and it keeps a detailed record of every dictation:
+each word's confidence and timing,
+the engine's alternative transcriptions,
+and which replacement rules changed what.
+That record is the groundwork for what's planned next:
+a corrections file, an agent skill for reviewing dictations,
+and accuracy reports that show which rules and engines are working.
+
+For everyday dictation I personally prefer [Wispr Flow](https://wisprflow.ai).
 
 ## Status
 
