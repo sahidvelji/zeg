@@ -95,7 +95,7 @@
                 "type": "string"
               },
               "meant": {
-                "description": "The rule's meant column; for a regex rule, a template that may use $1.",
+                "description": "The rule's meant column as written, escapes such as \\n included; for a regex rule, a template that may use $1.",
                 "type": "string"
               },
               "regex": {

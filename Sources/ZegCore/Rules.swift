@@ -4,7 +4,8 @@ import Foundation
 package struct Rule: Codable, Equatable, Sendable {
   /// The `heard` column: a phrase, or a regex when ``regex`` is true.
   package let heard: String
-  /// The `meant` column; for a regex rule, a template that may use `$1`.
+  /// The `meant` column as written, escapes included;
+  /// for a regex rule, a template that may use `$1`.
   package let meant: String
   /// Whether this is a regex rule.
   package let regex: Bool
@@ -71,6 +72,9 @@ package struct RuleError: Error, Equatable, CustomStringConvertible {
 /// Their columns are used exactly as written, including spaces,
 /// and an empty `meant` deletes only what the regex matched.
 /// When two rules have the same `heard`, the later one wins.
+///
+/// In `meant`, `\n` is a line break, `\t` a tab, `\\` a backslash and `\$` a dollar sign,
+/// so a rule can insert a snippet; any other backslash is an error.
 package struct RuleSet {
   private struct PhraseRule {
     let words: [String]
@@ -185,7 +189,7 @@ package struct RuleSet {
         PhraseRule(
           words: words.map(\.normalized),
           allowsBreakBefore: words.map(\.startsSentence),
-          meant: meant,
+          meant: try unescape(meant, isTemplate: false, fail: fail),
           rule: Rule(heard: heard, meant: meant, regex: false, file: location.source)
         )
       )
@@ -208,7 +212,8 @@ package struct RuleSet {
     } catch {
       throw fail("invalid regex: \(heard)")
     }
-    if let group = highestGroupReference(in: meant), group > regex.numberOfCaptureGroups {
+    let template = try unescape(meant, isTemplate: true, fail: fail)
+    if let group = highestGroupReference(in: template), group > regex.numberOfCaptureGroups {
       throw fail(
         "meant uses $\(group), but the regex has \(regex.numberOfCaptureGroups) capture groups;"
           + " write \\$ for a literal $"
@@ -218,10 +223,41 @@ package struct RuleSet {
       RegexRule(
         pattern: heard,
         regex: regex,
-        meant: meant,
+        meant: template,
         rule: Rule(heard: heard, meant: meant, regex: true, file: location.source)
       )
     )
+  }
+
+  /// Reads the escapes in a meant column: `\n` and `\t` become a line break and a tab.
+  /// `\\` and `\$` become a backslash and a dollar sign, except in a regex rule's template,
+  /// which keeps them for NSRegularExpression to read the same way.
+  private static func unescape(
+    _ meant: String,
+    isTemplate: Bool,
+    fail: (String) -> RuleError
+  ) throws -> String {
+    var result = ""
+    var characters = meant.makeIterator()
+    while let character = characters.next() {
+      guard character == "\\" else {
+        result.append(character)
+        continue
+      }
+      switch characters.next() {
+      case "n": result.append("\n")
+      case "t": result.append("\t")
+      case let next? where next == "\\" || next == "$":
+        if isTemplate { result.append(character) }
+        result.append(next)
+      case let next:
+        let escape = next.map { "\\\($0)" } ?? "a trailing \\"
+        throw fail(
+          "meant has \(escape); escapes are \\n, \\t,"
+            + " \\\\ for a backslash and \\$ for a dollar sign")
+      }
+    }
+    return result
   }
 
   /// Returns the highest `$N` in a replacement template, ignoring escaped `\$`.
