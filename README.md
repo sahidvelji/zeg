@@ -54,14 +54,34 @@ blank lines and lines starting with `#` are skipped.
 
 ```tsv
 dynamo db	DynamoDB
+you know	
 version (\d+) point (\d+)	v$1.$2	regex
 ```
 
 Phrase rules match whole words, ignoring case and punctuation,
 and the longest phrase wins.
+A phrase matches across a sentence break
+(a line break, or `.`, `?`, `!` or `…` followed by a space)
+only where its first column has one too,
+so `git hub` leaves "I use git. Hub is down" alone,
+while `mr. smith` still matches "Mr. Smith".
+An empty second column deletes the phrase
+along with the commas and spaces that go with it,
+so "It was, you know, fine" becomes "It was fine",
+and a sentence that started with the phrase starts with a capital again.
+Keep the tab after the phrase: some editors strip it on save.
+A phrase that touches other text, as in `um.js` or `(um)`, is never deleted.
+The tidying knows commas, sentence punctuation and line breaks only:
+deleting between dashes or before a colon leaves them behind,
+as in "Wait — — next."
+
 A third column of `regex` makes the first column
 a case-insensitive regular expression, applied after the phrase rules;
 `$1` inserts a capture group, and `\$` a literal `$`.
+Regex columns are used exactly as written, spaces included,
+and an empty second column deletes only what the regex matched.
+To start a regex with `#`, write `\#`,
+since a line starting with `#` is a comment.
 When two rules have the same first column, the later one wins.
 
 ## History

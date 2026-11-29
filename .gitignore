@@ -2,3 +2,4 @@
 .swiftpm/
 .rumdl_cache/
 .ryl_cache/
+dist/
