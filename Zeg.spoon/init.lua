@@ -111,7 +111,8 @@ local function showPill(readyPath)
     if suffix ~= "" then
       local size = hs.drawing.getTextDrawingSize("0:00" .. suffix, { font = "Menlo", size = 15 })
       local frame = pill:frame()
-      local extra = math.max(0, size.w - pill[3].frame.w)
+      -- The measured width can be a few points short, and wrapped text is hidden.
+      local extra = math.max(0, size.w + 12 - pill[3].frame.w)
       pill:frame({ x = frame.x - extra / 2, y = frame.y, w = frame.w + extra, h = frame.h })
       pill[3].frame = { x = height - 4, y = 6, w = width - height + extra, h = height - 12 }
     end
