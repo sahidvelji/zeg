@@ -21,6 +21,11 @@ struct Listen: AsyncParsableCommand {
       unless stdout is a terminal. SIGINT (Ctrl-C) stops recording and prints the \
       rest of the text; SIGTERM exits immediately. zeg also exits if the process \
       that started it exits.
+
+      With --json, nothing is printed until SIGINT; then zeg prints one line of JSON \
+      for `zeg finish --json`: the text, the locale and microphones used, and each \
+      segment's words with their confidence and timing, plus the engine's alternative \
+      transcriptions. It prints nothing if nothing was heard.
       """
   )
 
@@ -36,6 +41,9 @@ struct Listen: AsyncParsableCommand {
       """
   )
   var locale: String?
+
+  @Flag(help: "Print the text and how it was heard as JSON for `zeg finish --json`.")
+  var json = false
 
   @MainActor
   func run() async throws {
@@ -65,8 +73,8 @@ struct Listen: AsyncParsableCommand {
     let transcriber = SpeechTranscriber(
       locale: locale,
       transcriptionOptions: [],
-      reportingOptions: [],
-      attributeOptions: []
+      reportingOptions: json ? [.alternativeTranscriptions] : [],
+      attributeOptions: json ? [.transcriptionConfidence, .audioTimeRange] : []
     )
     let modules: [any SpeechModule] = [transcriber]
     try await Self.installAssets(for: modules)
@@ -83,7 +91,7 @@ struct Listen: AsyncParsableCommand {
       targetFormat: targetFormat,
       inputContinuation: inputContinuation
     )
-    let output = Task { try await Self.printResults(of: transcriber) }
+    let output = Task { [json] in try await Self.collectResults(of: transcriber, printing: !json) }
     try capture.start()
     try await analyzer.start(inputSequence: inputSequence)
 
@@ -108,31 +116,71 @@ struct Listen: AsyncParsableCommand {
       output.cancel()
     }
     defer { deadline.cancel() }
-    try await output.value
+    let (text, segments) = try await output.value
+
+    guard json, !text.isEmpty else { return }
+    let transcript = Transcript(
+      engine: HistoryRecord.speechTranscriber,
+      locale: tag,
+      microphones: capture.deviceNames,
+      text: text,
+      segments: segments
+    )
+    FileHandle.standardOutput.write(Data((try transcript.jsonLine() + "\n").utf8))
   }
 
-  /// Prints each finalized result as it arrives, until the results end or the task is cancelled.
-  private static func printResults(of transcriber: SpeechTranscriber) async throws {
-    var printedAny = false
+  /// Collects each finalized result as it arrives, printing its text if `printing`,
+  /// until the results end or the task is cancelled.
+  private static func collectResults(
+    of transcriber: SpeechTranscriber,
+    printing: Bool
+  ) async throws -> (text: String, segments: [Segment]) {
+    var text = ""
+    var segments: [Segment] = []
     defer {
-      if printedAny, isatty(STDOUT_FILENO) != 0 {
+      if printing, !text.isEmpty, isatty(STDOUT_FILENO) != 0 {
         FileHandle.standardOutput.write(Data("\n".utf8))
       }
     }
     do {
       for try await result in transcriber.results {
-        var text = String(result.text.characters)
-        if !printedAny {
-          text = String(text.drop(while: \.isWhitespace))
+        segments.append(segment(from: result))
+        var segmentText = String(result.text.characters)
+        if text.isEmpty {
+          segmentText = String(segmentText.drop(while: \.isWhitespace))
         }
-        guard !text.isEmpty else { continue }
-        FileHandle.standardOutput.write(Data(text.utf8))
-        printedAny = true
+        guard !segmentText.isEmpty else { continue }
+        if printing {
+          FileHandle.standardOutput.write(Data(segmentText.utf8))
+        }
+        text += segmentText
       }
     } catch  where Task.isCancelled {
-      // Stopped by the deadline; the text was already printed.
-      return
+      // Stopped by the deadline; keep what was collected.
     }
+    return (text, segments)
+  }
+
+  /// Converts a finalized result, keeping times and confidences to three decimal places.
+  private static func segment(from result: SpeechTranscriber.Result) -> Segment {
+    func rounded(_ value: Double) -> Double { (value * 1000).rounded() / 1000 }
+    let words = result.text.runs.map { run in
+      Word(
+        text: String(result.text[run.range].characters),
+        confidence: run.transcriptionConfidence.map(rounded),
+        start: run.audioTimeRange.map { rounded($0.start.seconds) },
+        end: run.audioTimeRange.map { rounded($0.end.seconds) }
+      )
+    }
+    // The engine lists the text it chose among its alternatives; keep only the others.
+    let chosen = String(result.text.characters)
+    let alternatives = result.alternatives.map { String($0.characters) }.filter { $0 != chosen }
+    return Segment(
+      start: rounded(result.range.start.seconds),
+      end: rounded(result.range.end.seconds),
+      words: words,
+      alternatives: alternatives.isEmpty ? nil : alternatives
+    )
   }
 
   /// Returns a stream that yields once per SIGINT, replacing the default handler.

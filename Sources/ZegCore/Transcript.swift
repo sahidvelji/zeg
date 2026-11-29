@@ -1,0 +1,79 @@
+import Foundation
+
+/// What `zeg listen --json` prints and `zeg finish --json` reads:
+/// the text, plus the detail about how it was heard that plain text loses.
+package struct Transcript: Codable, Equatable, Sendable {
+  /// The engine that transcribed, such as `speechtranscriber`.
+  package var engine: String
+  /// The locale actually transcribed, as a BCP 47 tag,
+  /// which differs from the configured one when that isn't supported.
+  package var locale: String
+  /// The input devices that recorded, in the order used;
+  /// more than one when the default input changed while recording.
+  package var microphones: [String]
+  /// The whole text, as `zeg listen` prints it without `--json`.
+  package var text: String
+  /// The finalized segments, in order.
+  package var segments: [Segment]
+
+  package init(
+    engine: String, locale: String, microphones: [String], text: String, segments: [Segment]
+  ) {
+    self.engine = engine
+    self.locale = locale
+    self.microphones = microphones
+    self.text = text
+    self.segments = segments
+  }
+}
+
+/// A stretch of audio that the engine finalized as one result.
+package struct Segment: Codable, Equatable, Sendable {
+  /// Where the segment starts and ends in the recording, in seconds.
+  package var start: Double
+  package var end: Double
+  /// The segment's words. Their texts, joined, give the segment's text exactly.
+  package var words: [Word]
+  /// The engine's other transcriptions of the segment, best first;
+  /// nil when it offered none.
+  package var alternatives: [String]?
+
+  package init(start: Double, end: Double, words: [Word], alternatives: [String]? = nil) {
+    self.start = start
+    self.end = end
+    self.words = words
+    self.alternatives = alternatives
+  }
+}
+
+/// A word as the engine reported it.
+package struct Word: Codable, Equatable, Sendable {
+  /// The word with the spaces and punctuation the engine attached, such as `" staging,"`.
+  package var text: String
+  /// How sure the engine was, from 0 to 1, when it said.
+  package var confidence: Double?
+  /// Where the word starts and ends in the recording, in seconds, when known.
+  package var start: Double?
+  package var end: Double?
+
+  package init(text: String, confidence: Double? = nil, start: Double? = nil, end: Double? = nil) {
+    self.text = text
+    self.confidence = confidence
+    self.start = start
+    self.end = end
+  }
+}
+
+extension Transcript {
+  /// The transcript as one line of JSON, without the trailing newline.
+  package func jsonLine() throws -> String {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+    return String(decoding: try encoder.encode(self), as: UTF8.self)
+  }
+
+  /// Parses what `zeg listen --json` printed.
+  package static func parse(_ json: String) throws -> Transcript {
+    try JSONDecoder().decode(Transcript.self, from: Data(json.utf8))
+  }
+}
