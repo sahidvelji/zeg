@@ -23,8 +23,13 @@ struct Finish: AsyncParsableCommand {
   @Option(help: "The bundle id of the app the text is for, saved in history.")
   var app: String?
 
+  // Unconditional parsing takes `--duration -2.5` as a value rather than an unknown flag,
+  // so a bad duration is dropped with a warning instead of losing the dictation.
   @Option(
-    help: ArgumentHelp("How long the recording lasted, saved in history.", valueName: "seconds"))
+    parsing: .unconditional,
+    help: ArgumentHelp(
+      "How long the recording lasted, saved in history; a negative value is ignored.",
+      valueName: "seconds"))
   var duration: Double?
 
   func run() async throws {
