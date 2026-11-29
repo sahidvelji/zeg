@@ -28,8 +28,13 @@ struct Listen: AsyncParsableCommand {
       If a rule file has a mistake, zeg prints the text unchanged, saves nothing, \
       and exits with an error.
 
+      With the microphone setting, zeg first makes that device the system default \
+      input; if it isn't available, zeg warns and records from the default.
+
       With --ready-file, zeg creates that file once audio from the microphone \
-      reaches the speech engine, so a caller can show when to start speaking.
+      reaches the speech engine, so a caller can show when to start speaking. The \
+      file holds the name of the microphone recording when it isn't the configured \
+      one, and is empty otherwise.
 
       If zeg hasn't heard everything 10 seconds after SIGINT, even while it is still \
       starting up or downloading the speech model, it exits with an error, losing the text.
@@ -131,8 +136,18 @@ struct Listen: AsyncParsableCommand {
     let analyzer = SpeechAnalyzer(modules: modules)
     let (inputSequence, inputContinuation) = AsyncStream.makeStream(of: AnalyzerInput.self)
     var onFirstAudio: (@Sendable () -> Void)?
+    // Voice processing records from the system default input, so switch the default
+    // rather than pick a device for the engine. Without the microphone, record anyway.
+    var otherMicrophone: String?
+    if let microphone = config.microphone, !MicrophoneCapture.makeDefaultInput(named: microphone) {
+      let current = MicrophoneCapture.defaultInputName ?? "no microphone"
+      otherMicrophone = current
+      printError("warning: \(microphone) isn't available; recording from \(current)")
+    }
     if let readyFile {
-      onFirstAudio = { Self.createReadyFile(at: readyFile) }
+      onFirstAudio = { [otherMicrophone] in
+        Self.createReadyFile(at: readyFile, contents: otherMicrophone ?? "")
+      }
     }
     let capture = try MicrophoneCapture(
       targetFormat: targetFormat,
@@ -221,9 +236,12 @@ struct Listen: AsyncParsableCommand {
   }
 
   /// Creates the ready file off the audio thread, so file I/O never delays audio.
-  private static func createReadyFile(at path: String) {
+  /// It's written whole, so the file never appears without its contents.
+  private static func createReadyFile(at path: String, contents: String) {
     DispatchQueue.global().async {
-      if !FileManager.default.createFile(atPath: path, contents: nil) {
+      do {
+        try Data(contents.utf8).write(to: URL(filePath: path), options: .atomic)
+      } catch {
         printError("zeg: can't create the ready file \(path)")
       }
     }

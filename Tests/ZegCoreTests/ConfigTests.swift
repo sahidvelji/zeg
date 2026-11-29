@@ -69,7 +69,8 @@ private func write(_ contents: String, to path: String) throws {
       throws: ConfigError(
         path: "/c/config.toml",
         reason: """
-          unknown key "replacement"; expected locale, replacements, history, voice_processing
+          unknown key "replacement"; expected locale, replacements, history, voice_processing, \
+          microphone
           """
       )
     ) {
@@ -86,6 +87,8 @@ private func write(_ contents: String, to path: String) throws {
     ("[replacements]\na = 1", "replacements must be an array of strings"),
     ("voice_processing = \"no\"", "voice_processing must be true or false"),
     ("voice_processing = 0", "voice_processing must be true or false"),
+    ("microphone = 1", "microphone must be a string"),
+    ("microphone = \"\"", "microphone must not be empty"),
   ])
   func explainsValuesOfTheWrongType(text: String, reason: String) {
     #expect(throws: ConfigError(path: "/c/config.toml", reason: reason)) {
@@ -98,6 +101,14 @@ private func write(_ contents: String, to path: String) throws {
     let config = try Config.parse(
       "voice_processing = false", path: "/c/config.toml", environment: ["HOME": "/h"])
     #expect(!config.voiceProcessing)
+  }
+
+  @Test func readsTheMicrophone() throws {
+    #expect(Config.defaults(environment: ["HOME": "/h"]).microphone == nil)
+    let config = try Config.parse(
+      "microphone = \"Made-up USB Microphone\"", path: "/c/config.toml",
+      environment: ["HOME": "/h"])
+    #expect(config.microphone == "Made-up USB Microphone")
   }
 
   @Test func rejectsInvalidTOML() {

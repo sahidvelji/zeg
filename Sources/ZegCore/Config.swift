@@ -26,6 +26,7 @@ package struct ConfigError: Error, Equatable, CustomStringConvertible {
 /// replacements = ["replacements.tsv", "~/private/replacements.tsv"]
 /// history = "~/.local/share/zeg/history.jsonl"
 /// voice_processing = true
+/// microphone = "Made-up USB Microphone"
 /// ```
 ///
 /// Relative paths are relative to the config file's directory, and `~` is the home directory.
@@ -40,17 +41,22 @@ package struct Config: Equatable, Sendable {
   /// which reduces echo and noise and keeps the microphone usable while a video call
   /// processes it too, but delays the start of recording by about half a second.
   package var voiceProcessing: Bool
+  /// The input device `zeg listen` makes the system default before recording,
+  /// by the name System Settings shows; nil to record from the default as it is.
+  package var microphone: String?
 
   /// The settings a config file may contain.
-  package static let keys = ["locale", "replacements", "history", "voice_processing"]
+  package static let keys = ["locale", "replacements", "history", "voice_processing", "microphone"]
 
   package init(
-    locale: String, replacements: [String], history: String, voiceProcessing: Bool = true
+    locale: String, replacements: [String], history: String, voiceProcessing: Bool = true,
+    microphone: String? = nil
   ) {
     self.locale = locale
     self.replacements = replacements
     self.history = history
     self.voiceProcessing = voiceProcessing
+    self.microphone = microphone
   }
 
   /// Loads the config file at `path`, or the default file if `path` is nil,
@@ -168,6 +174,16 @@ package struct Config: Equatable, Sendable {
       })
     {
       config.voiceProcessing = voiceProcessing
+    }
+    if let microphone = try setting(
+      "microphone", typeError: "microphone must be a string",
+      {
+        let microphone = try table.string(forKey: "microphone")
+        guard !microphone.isEmpty else { throw fail("microphone must not be empty") }
+        return microphone
+      })
+    {
+      config.microphone = microphone
     }
     return config
   }

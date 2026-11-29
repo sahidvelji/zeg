@@ -41,6 +41,14 @@
       "description": "Whether zeg listen cleans up the microphone signal with Apple's voice processing. It reduces echo and noise and keeps the microphone usable while a video call processes it too, but recording starts about half a second later.",
       "type": "boolean",
       "default": true
+    },
+    "microphone": {
+      "description": "The input device zeg listen makes the system default input before recording, by the name System Settings shows. If it isn't available, zeg warns and records from the default input. Unset, zeg records from the default input as it is.",
+      "type": "string",
+      "minLength": 1,
+      "examples": [
+        "Made-up USB Microphone"
+      ]
     }
   }
 }
