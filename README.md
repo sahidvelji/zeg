@@ -79,7 +79,8 @@ for `zsh`, `bash` or `fish`.
 press it to start recording, and again to stop.
 It pastes the text into the window that was focused when you started,
 by putting it on the clipboard and pressing Cmd-V,
-then puts back what the clipboard held.
+then puts back what the clipboard held:
+text, an image or one copied file, but only the first of several.
 While recording, a pill at the top of the screen shows the elapsed time,
 and Escape cancels: nothing is pasted or saved.
 The microphone permission prompt goes to Hammerspoon,

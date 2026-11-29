@@ -41,6 +41,9 @@ local lastText = nil
 local pill = nil
 local pillTimer = nil
 local escape = nil
+-- What the clipboard held before a paste, until the restore timer puts it back.
+local savedClipboard = nil
+local restoreTimer = nil
 
 local function trim(s)
   return (s:gsub("^%s+", ""):gsub("%s+$", ""))
@@ -119,7 +122,14 @@ end
 -- focused when the dictation started.
 local function paste(text, refocus)
   lastText = text
-  local saved = hs.pasteboard.readAllData()
+  -- A paste while an earlier restore is pending would save the earlier
+  -- dictation, so keep the clipboard saved before the first one.
+  if restoreTimer ~= nil then
+    restoreTimer:stop()
+    restoreTimer = nil
+  else
+    savedClipboard = hs.pasteboard.readAllData()
+  end
   hs.pasteboard.setContents(text)
   -- Without Accessibility access, macOS drops the keystroke silently.
   if not hs.accessibilityState() then
@@ -135,12 +145,15 @@ local function paste(text, refocus)
   hs.timer.doAfter(delay, function()
     hs.eventtap.keyStroke({ "cmd" }, "v")
     local pasted = hs.pasteboard.changeCount()
-    -- Apps read the clipboard after the keystroke arrives, so wait before
-    -- restoring it, and leave it alone if something else has copied since.
-    hs.timer.doAfter(0.5, function()
+    -- Apps read the clipboard after the keystroke arrives, some slowly,
+    -- and restoring too soon would paste the old contents, so wait a
+    -- second; leave the clipboard alone if something else has copied since.
+    restoreTimer = hs.timer.doAfter(1, function()
+      restoreTimer = nil
       if hs.pasteboard.changeCount() == pasted then
-        hs.pasteboard.writeAllData(saved)
+        hs.pasteboard.writeAllData(savedClipboard)
       end
+      savedClipboard = nil
     end)
   end)
 end
