@@ -20,7 +20,7 @@ struct Finish: AsyncParsableCommand {
   @Option(help: ArgumentHelp("The history file, overriding the config.", valueName: "path"))
   var history: String?
 
-  @Option(help: "The bundle id of the app the text is for, saved in history.")
+  @Option(help: "The bundle id of the app the text is for, saved in history unless empty.")
   var app: String?
 
   // Unconditional parsing takes `--duration -2.5` as a value rather than an unknown flag,
@@ -39,7 +39,7 @@ struct Finish: AsyncParsableCommand {
       signal(SIGINT, SIG_IGN)
     }
     let input = String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self)
-    let config = options.load()
+    let (config, configWarnings) = options.load()
 
     var historyPath = config.history
     if let history {
@@ -56,6 +56,7 @@ struct Finish: AsyncParsableCommand {
     let result = ZegCore.finish(
       input: input,
       config: config,
+      configWarnings: configWarnings,
       historyPath: historyPath,
       app: app,
       durationSeconds: duration

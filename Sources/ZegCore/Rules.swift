@@ -1,21 +1,43 @@
 import Foundation
 
+/// A replacement rule as written in its file, so a replacement can be traced to it.
+package struct Rule: Codable, Equatable, Sendable {
+  /// The `heard` column: a phrase, or a regex when ``regex`` is true.
+  package let heard: String
+  /// The `meant` column; for a regex rule, a template that may use `$1`.
+  package let meant: String
+  /// Whether this is a regex rule.
+  package let regex: Bool
+  /// The file the rule came from, as given to ``RuleSet/init(files:)``.
+  package let file: String
+
+  package init(heard: String, meant: String, regex: Bool, file: String) {
+    self.heard = heard
+    self.meant = meant
+    self.regex = regex
+    self.file = file
+  }
+}
+
 /// A `heard → meant` pair that a rule applied to a transcript.
-package struct Replacement: Equatable, Sendable {
+package struct Replacement: Codable, Equatable, Sendable {
   /// The text as it appeared in the transcript.
   package let heard: String
   /// The text it was replaced with.
   package let meant: String
+  /// The rule that made the replacement.
+  package let rule: Rule
 
-  package init(heard: String, meant: String) {
+  package init(heard: String, meant: String, rule: Rule) {
     self.heard = heard
     self.meant = meant
+    self.rule = rule
   }
 }
 
 /// A rule file that could not be parsed.
 package struct RuleError: Error, Equatable, CustomStringConvertible {
-  /// The file the rule came from, as given to ``RuleSet/parse(_:source:)``.
+  /// The file the rule came from, as given to ``RuleSet/init(files:)``.
   package let source: String
   /// The 1-based line number of the rule.
   package let line: Int
@@ -55,12 +77,14 @@ package struct RuleSet {
     /// Whether each word follows a sentence break in `heard`, as in "mr. smith".
     let allowsBreakBefore: [Bool]
     let meant: String
+    let rule: Rule
   }
 
   private struct RegexRule {
     let pattern: String
     let regex: NSRegularExpression
     let meant: String
+    let rule: Rule
   }
 
   /// Phrase rules keyed by their first word, longest phrase first.
@@ -161,7 +185,8 @@ package struct RuleSet {
         PhraseRule(
           words: words.map(\.normalized),
           allowsBreakBefore: words.map(\.startsSentence),
-          meant: meant
+          meant: meant,
+          rule: Rule(heard: heard, meant: meant, regex: false, file: location.source)
         )
       )
     }
@@ -189,7 +214,14 @@ package struct RuleSet {
           + " write \\$ for a literal $"
       )
     }
-    return .regex(RegexRule(pattern: heard, regex: regex, meant: meant))
+    return .regex(
+      RegexRule(
+        pattern: heard,
+        regex: regex,
+        meant: meant,
+        rule: Rule(heard: heard, meant: meant, regex: true, file: location.source)
+      )
+    )
   }
 
   /// Returns the highest `$N` in a replacement template, ignoring escaped `\$`.
@@ -388,7 +420,8 @@ package struct RuleSet {
       }
 
       copyText(upTo: span.lowerBound)
-      replacements.append(Replacement(heard: String(text[span]), meant: rule.meant))
+      replacements.append(
+        Replacement(heard: String(text[span]), meant: rule.meant, rule: rule.rule))
       copiedUpTo = span.upperBound
       index += rule.words.count
 
@@ -444,7 +477,8 @@ package struct RuleSet {
       )
       result.append(source.substring(with: NSRange(copiedUpTo..<match.range.location)))
       result.append(meant)
-      replacements.append(Replacement(heard: source.substring(with: match.range), meant: meant))
+      replacements.append(
+        Replacement(heard: source.substring(with: match.range), meant: meant, rule: rule.rule))
       copiedUpTo = match.range.location + match.range.length
     }
     result.append(source.substring(from: copiedUpTo))

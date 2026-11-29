@@ -17,12 +17,15 @@ package struct FinishResult: Equatable, Sendable {
 ///
 /// A problem with the rules or the history file becomes a warning rather than an error,
 /// so the text is always returned: losing a dictation is worse than any of those problems.
+/// `configWarnings`, from loading the config, are recorded with the rest.
 package func finish(
   input: String,
   config: Config,
+  configWarnings: [String] = [],
   historyPath: String,
   app: String? = nil,
   durationSeconds: Double? = nil,
+  platform: Platform = .current,
   date: Date = Date()
 ) -> FinishResult {
   let raw = input.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -46,8 +49,17 @@ package func finish(
     duration = 0  // records -0.0 as 0
   }
 
+  let app = app?.trimmingCharacters(in: .whitespacesAndNewlines)
   let record = HistoryRecord(
-    raw: raw, rules: rules, app: app, durationSeconds: duration, date: date)
+    raw: raw,
+    rules: rules,
+    app: app?.isEmpty == false ? app : nil,
+    durationSeconds: duration,
+    // Every problem so far, including the config's, which the caller has already shown.
+    warnings: configWarnings + warnings,
+    platform: platform,
+    date: date
+  )
   do {
     try History(path: historyPath).append(record)
   } catch {

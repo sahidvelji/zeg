@@ -6,6 +6,11 @@ private func rules(_ contents: String) throws -> RuleSet {
   try RuleSet(files: [(source: "rules.tsv", contents: contents)])
 }
 
+/// A rule as ``rules(_:)`` parses it from rules.tsv.
+private func rule(_ heard: String, _ meant: String, regex: Bool = false) -> Rule {
+  Rule(heard: heard, meant: meant, regex: regex, file: "rules.tsv")
+}
+
 @Suite struct PhraseRuleTests {
   @Test(arguments: [
     ("I use dynamo db daily.", "I use DynamoDB daily."),
@@ -25,7 +30,11 @@ private func rules(_ contents: String) throws -> RuleSet {
     let result = set.apply(to: "Run Go, land sea Island. Then commit.")
     #expect(result.text == "Run golangci-lint. Then commit.")
     #expect(
-      result.replacements == [Replacement(heard: "Go, land sea Island", meant: "golangci-lint")])
+      result.replacements == [
+        Replacement(
+          heard: "Go, land sea Island", meant: "golangci-lint",
+          rule: rule("go land sea island", "golangci-lint"))
+      ])
   }
 
   @Test func prefersTheLongestPhraseAtAWord() throws {
@@ -71,9 +80,9 @@ private func rules(_ contents: String) throws -> RuleSet {
     #expect(result.text == "From SQS to S3 and SQS.")
     #expect(
       result.replacements == [
-        Replacement(heard: "sqs", meant: "SQS"),
-        Replacement(heard: "S three", meant: "S3"),
-        Replacement(heard: "sqs", meant: "SQS"),
+        Replacement(heard: "sqs", meant: "SQS", rule: rule("sqs", "SQS")),
+        Replacement(heard: "S three", meant: "S3", rule: rule("s three", "S3")),
+        Replacement(heard: "sqs", meant: "SQS", rule: rule("sqs", "SQS")),
       ]
     )
   }
@@ -193,7 +202,9 @@ private func rules(_ contents: String) throws -> RuleSet {
     let set = try rules("you know\t")
     let result = set.apply(to: "It was, you know, fine.")
     #expect(result.text == "It was fine.")
-    #expect(result.replacements == [Replacement(heard: "you know", meant: "")])
+    #expect(
+      result.replacements == [Replacement(heard: "you know", meant: "", rule: rule("you know", ""))]
+    )
   }
 }
 
@@ -207,7 +218,12 @@ private func rules(_ contents: String) throws -> RuleSet {
     let set = try rules("version (\\d+) point (\\d+)\tv$1.$2\tregex")
     let result = set.apply(to: "Ship version 2 point 5 today.")
     #expect(result.text == "Ship v2.5 today.")
-    #expect(result.replacements == [Replacement(heard: "version 2 point 5", meant: "v2.5")])
+    #expect(
+      result.replacements == [
+        Replacement(
+          heard: "version 2 point 5", meant: "v2.5",
+          rule: rule("version (\\d+) point (\\d+)", "v$1.$2", regex: true))
+      ])
   }
 
   @Test func keepsAnEscapedDollarSign() throws {
@@ -279,9 +295,15 @@ private func rules(_ contents: String) throws -> RuleSet {
   @Test func laterFilesOverrideEarlierOnes() throws {
     let set = try RuleSet(files: [
       (source: "general.tsv", contents: "far gate\tfar gate"),
-      (source: "extra.tsv", contents: "Far Gate\tFargate"),
+      (source: "extra.tsv", contents: "  Far Gate \tFargate"),
     ])
-    #expect(set.apply(to: "far gate").text == "Fargate")
+    let result = set.apply(to: "far gate")
+    #expect(result.text == "Fargate")
+    // The replacement names the rule that won, as written apart from the trimmed spaces.
+    #expect(
+      result.replacements.map(\.rule) == [
+        Rule(heard: "Far Gate", meant: "Fargate", regex: false, file: "extra.tsv")
+      ])
   }
 
   @Test func laterLinesOverrideEarlierOnesInAFile() throws {

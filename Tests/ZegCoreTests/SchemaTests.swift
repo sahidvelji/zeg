@@ -18,6 +18,26 @@ private func properties(_ schema: [String: Any]) throws -> [String: [String: Any
   try #require(schema["properties"] as? [String: [String: Any]])
 }
 
+/// The JSON Schema type of a value from JSONSerialization.
+private func jsonType(_ value: Any) -> String {
+  // JSONSerialization gives booleans as NSNumber, so tell them apart first.
+  if CFGetTypeID(value as CFTypeRef) == CFBooleanGetTypeID() { return "boolean" }
+  return switch value {
+  case is String: "string"
+  case is [Any]: "array"
+  case is [String: Any]: "object"
+  default: "number"
+  }
+}
+
+/// Checks that each field of `object` has the type `schema` gives it.
+private func expectTypes(of object: [String: Any], match schema: [String: Any]) throws {
+  let properties = try properties(schema)
+  for (field, value) in object {
+    #expect(properties[field]?["type"] as? String == jsonType(value), "\(field)")
+  }
+}
+
 @Suite struct ConfigSchemaTests {
   @Test func describesEveryConfigKey() throws {
     let schema = try schema("config.schema.json")
@@ -45,10 +65,20 @@ private func properties(_ schema: [String: Any]) throws -> [String: [String: Any
 }
 
 @Suite struct HistoryRecordSchemaTests {
-  private func record(app: String?, durationSeconds: Double?) throws -> [String: Any] {
-    let rules = try RuleSet(files: [(source: "r.tsv", contents: "dynamo db\tDynamoDB")])
+  /// A record with every optional field, or with none of them.
+  private func record(full: Bool) throws -> [String: Any] {
+    let rules = try RuleSet(files: [
+      (source: "/r.tsv", contents: "dynamo db\tDynamoDB\ndai(ly)\tdai$1\tregex")
+    ])
+    var platform = testPlatform
+    if !full { platform.macOSBuild = nil }
     let line = try HistoryRecord(
-      raw: "I use dynamo db daily.", rules: rules, app: app, durationSeconds: durationSeconds
+      raw: "I use dynamo db daily.",
+      rules: rules,
+      app: full ? "com.example.editor" : nil,
+      durationSeconds: full ? 4.5 : nil,
+      warnings: full ? ["a made-up warning"] : [],
+      platform: platform
     ).jsonLine()
     return try #require(JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])
   }
@@ -56,31 +86,45 @@ private func properties(_ schema: [String: Any]) throws -> [String: [String: Any
   @Test func describesEveryField() throws {
     let fields = HistoryRecord.CodingKeys.allCases.map(\.rawValue)
     #expect(Set(try properties(schema("history-record.schema.json")).keys) == Set(fields))
-    let full = try record(app: "com.example.editor", durationSeconds: 4.5)
+    let full = try record(full: true)
     #expect(Set(full.keys) == Set(fields))
   }
 
   @Test func typesEachFieldAsZegWritesIt() throws {
     let properties = try properties(schema("history-record.schema.json"))
-    let full = try record(app: "com.example.editor", durationSeconds: 4.5)
-    for (field, value) in full {
-      let type =
-        switch value {
-        case is String: "string"
-        case is [Any]: "array"
-        case is [String: Any]: "object"
-        default: "number"
-        }
-      #expect(properties[field]?["type"] as? String == type, "\(field)")
+    let full = try record(full: true)
+    try expectTypes(of: full, match: schema("history-record.schema.json"))
+    let warningItems = try #require(properties["warnings"]?["items"] as? [String: Any])
+    for warning in try #require(full["warnings"] as? [Any]) {
+      #expect(warningItems["type"] as? String == jsonType(warning))
     }
     // finish drops a negative duration and keeps zero.
     #expect(properties["duration_s"]?["minimum"] as? Int == 0)
   }
 
+  @Test func describesEachReplacementAndItsRule() throws {
+    let replacements = try #require(
+      try properties(schema("history-record.schema.json"))["replacements"])
+    let item = try #require(replacements["items"] as? [String: Any])
+    let ruleSchema = try #require(try properties(item)["rule"])
+    let written = try #require(try record(full: false)["replacements"] as? [[String: Any]])
+    // One phrase and one regex replacement, so every field is present in both shapes.
+    #expect(written.count == 2)
+    for replacement in written {
+      #expect(Set(replacement.keys) == Set(try properties(item).keys))
+      #expect(Set(replacement.keys) == Set(try #require(item["required"] as? [String])))
+      let rule = try #require(replacement["rule"] as? [String: Any])
+      #expect(Set(rule.keys) == Set(try properties(ruleSchema).keys))
+      #expect(Set(rule.keys) == Set(try #require(ruleSchema["required"] as? [String])))
+      try expectTypes(of: replacement, match: item)
+      try expectTypes(of: rule, match: ruleSchema)
+    }
+  }
+
   @Test func requiresAtLeastThePrimaryOutput() throws {
     let outputs = try #require(try properties(schema("history-record.schema.json"))["outputs"])
     #expect(outputs["minProperties"] as? Int == 1)
-    let record = try record(app: nil, durationSeconds: nil)
+    let record = try record(full: false)
     let primary = try #require(record["primary"] as? String)
     #expect((record["outputs"] as? [String: String])?[primary] != nil)
   }
@@ -88,7 +132,14 @@ private func properties(_ schema: [String: Any]) throws -> [String: [String: Any
   @Test func requiresTheFieldsEveryRecordHas() throws {
     let schema = try schema("history-record.schema.json")
     let required = try #require(schema["required"] as? [String])
-    #expect(Set(try record(app: nil, durationSeconds: nil).keys) == Set(required))
+    #expect(Set(try record(full: false).keys) == Set(required))
+  }
+
+  @Test func matchesTheMacOSVersionZegRecords() throws {
+    let version = try #require(
+      try properties(schema("history-record.schema.json"))["macos_version"])
+    let pattern = try Regex(try #require(version["pattern"] as? String))
+    #expect(try pattern.wholeMatch(in: Platform.current.macOSVersion) != nil)
   }
 
   @Test func matchesTheIdsZegMakes() throws {

@@ -125,10 +125,16 @@ before printing, so a dictation is saved even if pasting goes wrong.
 Records are never rewritten.
 The file holds text only, never audio,
 and is created readable by you alone.
+Each record keeps the raw and final text,
+every replacement with the rule that made it and that rule's file,
+any warnings, such as a rule file that failed to load,
+and the zeg and macOS versions.
 [`schemas/history-record.schema.json`](schemas/history-record.schema.json)
 describes one record.
-Later versions may add fields but never rename or remove them,
-so a reader should ignore fields it doesn't know.
+A reader should ignore fields it doesn't know,
+since later versions may add fields.
+Until zeg 1.0, a release may also rename or reshape fields,
+and its release notes say so.
 
 ## Building
 

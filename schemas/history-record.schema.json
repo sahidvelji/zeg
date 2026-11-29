@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/sahidvelji/zeg/main/schemas/history-record.schema.json",
   "title": "zeg history record",
-  "description": "One line of zeg's history.jsonl: a single dictation. Records are append-only and never rewritten. Later versions of zeg may add fields but never rename or remove them, so readers should ignore fields they don't know.",
+  "description": "One line of zeg's history.jsonl: a single dictation. Records are append-only and never rewritten. Readers should ignore fields they don't know, since later versions of zeg may add fields. Until zeg 1.0, a release may also rename or reshape fields, and its release notes say so.",
   "type": "object",
   "required": [
     "id",
@@ -10,7 +10,10 @@
     "primary",
     "outputs",
     "final",
-    "replacements"
+    "replacements",
+    "warnings",
+    "zeg_version",
+    "macos_version"
   ],
   "properties": {
     "id": {
@@ -59,21 +62,100 @@
       "minimum": 0
     },
     "replacements": {
-      "description": "The replacements made, in order, as [heard, meant] pairs. An empty meant means the phrase was deleted.",
+      "description": "The replacements made, in order, each with the rule that made it.",
       "type": "array",
       "items": {
-        "type": "array",
-        "prefixItems": [
-          {
+        "type": "object",
+        "required": [
+          "heard",
+          "meant",
+          "rule"
+        ],
+        "properties": {
+          "heard": {
+            "description": "The text as it appeared in the transcript.",
             "type": "string"
           },
-          {
+          "meant": {
+            "description": "The text it was replaced with. Empty means the text was deleted.",
             "type": "string"
+          },
+          "rule": {
+            "description": "The rule that made the replacement, as written in its file when the record was made: a phrase rule's columns trimmed of surrounding spaces, a regex rule's exactly. Search the file for its text to find it.",
+            "type": "object",
+            "required": [
+              "heard",
+              "meant",
+              "regex",
+              "file"
+            ],
+            "properties": {
+              "heard": {
+                "description": "The rule's heard column: a phrase, or a regex when regex is true.",
+                "type": "string"
+              },
+              "meant": {
+                "description": "The rule's meant column; for a regex rule, a template that may use $1.",
+                "type": "string"
+              },
+              "regex": {
+                "description": "Whether this is a regex rule.",
+                "type": "boolean"
+              },
+              "file": {
+                "description": "The rule file's path, as zeg resolved it from the config: absolute, with ~ expanded.",
+                "type": "string",
+                "examples": [
+                  "/Users/me/.config/zeg/replacements.tsv"
+                ]
+              }
+            }
           }
-        ],
-        "items": false,
-        "minItems": 2
+        }
+      },
+      "examples": [
+        [
+          {
+            "heard": "Far gate",
+            "meant": "Fargate",
+            "rule": {
+              "heard": "far ?gate",
+              "meant": "Fargate",
+              "regex": true,
+              "file": "/Users/me/.config/zeg/replacements.tsv"
+            }
+          }
+        ]
+      ]
+    },
+    "warnings": {
+      "description": "Problems zeg worked around for this dictation and showed on stderr, such as a config mistake or a rule file that failed to load (so no rules were applied). Empty when there were none.",
+      "type": "array",
+      "items": {
+        "type": "string"
       }
+    },
+    "zeg_version": {
+      "description": "The version of zeg that made the record. Builds made outside the release workflow report the development version in Sources/ZegCore/Version.swift.",
+      "type": "string",
+      "examples": [
+        "0.3.0"
+      ]
+    },
+    "macos_version": {
+      "description": "The macOS version, as major.minor.patch. Apple's speech models change with macOS updates and report no version of their own.",
+      "type": "string",
+      "examples": [
+        "26.1.0"
+      ],
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "macos_build": {
+      "description": "The macOS build, which tells apart updates with the same version, when known.",
+      "type": "string",
+      "examples": [
+        "25B78"
+      ]
     }
   }
 }
