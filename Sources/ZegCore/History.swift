@@ -148,13 +148,7 @@ package struct History: Sendable {
     )
 
     var line = Array((try record.jsonLine() + "\n").utf8)
-    // Read access is only for checking the last byte; a file that can't be read
-    // is still written to, and its mode repaired below.
-    var fd = open(path, O_RDWR | O_APPEND | O_CREAT | O_CLOEXEC, 0o600)
-    let canRead = fd >= 0
-    if !canRead, errno == EACCES {
-      fd = open(path, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0o600)
-    }
+    let fd = open(path, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0o600)
     guard fd >= 0 else { throw HistoryError.cannotOpen(path, errno) }
     defer { close(fd) }
     // Keep the file private even if it was created with a looser mode.
@@ -167,10 +161,9 @@ package struct History: Sendable {
     guard fstat(fd, &status) == 0 else { throw HistoryError.cannotWrite(path, errno) }
     // A crash can leave a last line with no line break; start a new line
     // so the record isn't glued onto it. If the last byte can't be read,
-    // start one anyway: readers skip blank lines.
-    if status.st_size > 0 {
-      let lastByte = canRead ? try? readBytes(1, at: status.st_size - 1, from: fd).first : nil
-      if lastByte != UInt8(ascii: "\n") { line.insert(UInt8(ascii: "\n"), at: 0) }
+    // start one anyway rather than lose the record: readers skip blank lines.
+    if status.st_size > 0, (try? lastByte(at: status.st_size - 1)) != UInt8(ascii: "\n") {
+      line.insert(UInt8(ascii: "\n"), at: 0)
     }
     do {
       try writeAll(line, to: fd)
@@ -183,6 +176,15 @@ package struct History: Sendable {
     guard fcntl(fd, F_FULLFSYNC) == 0 || fsync(fd) == 0 else {
       throw HistoryError.cannotWrite(path, errno)
     }
+  }
+
+  /// The byte at `offset`, read through a descriptor of its own,
+  /// since the one appending is write-only so a file that isn't readable can still be repaired.
+  private func lastByte(at offset: off_t) throws -> UInt8? {
+    let fd = open(path, O_RDONLY | O_CLOEXEC)
+    guard fd >= 0 else { throw HistoryError.cannotOpen(path, errno) }
+    defer { close(fd) }
+    return try readBytes(1, at: offset, from: fd).first
   }
 
   /// The newest record's `final` text, or nil if the file is missing or holds no records.

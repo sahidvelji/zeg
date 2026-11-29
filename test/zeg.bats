@@ -170,14 +170,6 @@ EOF
   printf 'A made-up line.' | cmp - out
 }
 
-@test "zeg history --last fails on an invalid --history rather than reading another file" {
-  "$zeg" finish --config config.toml <<<'A made-up line.' >/dev/null
-  run --separate-stderr "$zeg" history --config config.toml --history '~nobody-made-up/h.jsonl' --last
-  [ "$status" -eq 1 ]
-  [ -z "$output" ]
-  [[ "$stderr" == *"~nobody-made-up"* ]]
-}
-
 @test "zeg finish saves to the config's history when --history is invalid" {
   run --separate-stderr "$zeg" finish --config config.toml --history '~nobody-made-up/h.jsonl' \
     <<<'A made-up line.'
@@ -201,37 +193,24 @@ EOF
   printf 'A made-up line.' | cmp - out
 }
 
-@test "zeg history --last fails on a config problem rather than reading another file" {
-  run --separate-stderr "$zeg" history --config missing.toml --last
-  [ "$status" -eq 1 ]
-  [ -z "$output" ]
-  [[ "$stderr" == *"missing.toml: no such file"* ]]
-}
-
-@test "zeg history --last fails on an invalid history setting" {
-  printf 'history = 5\n' >config.toml
-  run --separate-stderr "$zeg" history --config config.toml --last
-  [ "$status" -eq 1 ]
-  [ -z "$output" ]
-  [[ "$stderr" == *"history must be a string"* ]]
-}
-
-@test "zeg history --last only warns about other config mistakes" {
-  "$zeg" finish --config config.toml <<<'A made-up line.' >/dev/null
-  printf 'replacements = ["rules.tsv"]\nhistory = "history.jsonl"\nlocal = "en"\n' >config.toml
-  run --separate-stderr "$zeg" history --config config.toml --last
+@test "zeg history --last falls back like zeg finish when --history is invalid" {
+  "$zeg" finish --config config.toml --history '~nobody-made-up/h.jsonl' \
+    <<<'A made-up line.' >/dev/null 2>&1
+  run --separate-stderr "$zeg" history --config config.toml --history '~nobody-made-up/h.jsonl' --last
   [ "$status" -eq 0 ]
   [ "$output" = "A made-up line." ]
-  [[ "$stderr" == *'unknown key "local"'* ]]
+  [[ "$stderr" == *"warning:"*"using $PWD/history.jsonl"* ]]
 }
 
-@test "zeg history --last with --history doesn't read the config" {
-  "$zeg" finish --config config.toml --history other.jsonl <<<'A made-up line.' >/dev/null
-  printf 'not toml [\n' >config.toml
-  run --separate-stderr "$zeg" history --config config.toml --history other.jsonl --last
+@test "zeg finish appends to a history file it can't read, and makes it private" {
+  "$zeg" finish --config config.toml <<<'A first made-up line.' >/dev/null
+  chmod 200 history.jsonl
+  run "$zeg" finish --config config.toml <<<'A second made-up line.'
   [ "$status" -eq 0 ]
-  [ "$output" = "A made-up line." ]
-  [ -z "$stderr" ]
+  [ "$(stat -f %Lp history.jsonl)" = 600 ]
+  # One line per record, with no blank line between them.
+  [ "$(wc -l <history.jsonl | tr -d ' ')" = 2 ]
+  newest_record_matches '.final == "A second made-up line."'
 }
 
 @test "zeg history without --last is a usage error" {

@@ -49,7 +49,7 @@ struct Finish: AsyncParsableCommand {
     let input = String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self)
     let (config, configWarnings) = options.load()
 
-    let historyPath = history.pathToWrite(config: config)
+    let historyPath = history.path(config: config)
 
     let result = ZegCore.finish(
       input: input,
