@@ -35,6 +35,19 @@ import ZegCore
     #expect(try historyLines(history).count == 1)
   }
 
+  @Test func warnsAndReturnsTheTextWhenHistoryCantBeWritten() throws {
+    let (config, history) = try setUp()
+    // A directory where the history file should be can't be opened for writing.
+    try FileManager.default.createDirectory(atPath: history, withIntermediateDirectories: true)
+    let result = try finish(
+      input: "I use dynamo db.", rules: try config.loadRules(), historyPath: history)
+    #expect(result.output == "I use DynamoDB.")
+    #expect(
+      result.warnings == [
+        "cannot write \(history): Is a directory; the text was not saved to history"
+      ])
+  }
+
   @Test(arguments: ["", "  \n\t"])
   func ignoresEmptyInput(input: String) throws {
     let (config, history) = try setUp()

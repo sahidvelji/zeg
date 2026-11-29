@@ -69,48 +69,17 @@ package struct Word: Codable, Equatable, Sendable {
 
 /// Builds a ``Transcript`` from the engine's finalized results, one at a time.
 package struct TranscriptBuilder: Sendable {
-  /// One run of the engine's text, roughly a word, with what the engine said about it.
-  package struct Run: Sendable {
-    package var text: String
-    package var confidence: Double?
-    package var start: Double?
-    package var end: Double?
-
-    package init(text: String, confidence: Double?, start: Double?, end: Double?) {
-      self.text = text
-      self.confidence = confidence
-      self.start = start
-      self.end = end
-    }
-  }
-
-  /// One finalized result from the engine.
-  package struct EngineResult: Sendable {
-    package var runs: [Run]
-    package var start: Double?
-    package var end: Double?
-    package var alternatives: [String]
-
-    package init(runs: [Run], start: Double?, end: Double?, alternatives: [String]) {
-      self.runs = runs
-      self.start = start
-      self.end = end
-      self.alternatives = alternatives
-    }
-  }
-
   package private(set) var text = ""
   package private(set) var segments: [Segment] = []
 
   package init() {}
 
-  /// Adds a finalized result and returns the text to print for it, which is empty
-  /// for a result with no words. Times and confidences keep three decimal places,
+  /// Adds a finalized result, as the engine reported it with every alternative it offered,
+  /// and returns the text to print for it, which is empty for a result with no words.
+  /// Times and confidences keep three decimal places,
   /// and a time that isn't a finite number becomes nil.
-  package mutating func add(
-    runs: [Run], start: Double?, end: Double?, alternatives: [String]
-  ) -> String {
-    let chosen = runs.map(\.text).joined()
+  package mutating func add(_ result: Segment) -> String {
+    let chosen = result.words.map(\.text).joined()
     var printed = chosen
     if text.isEmpty {
       printed = String(printed.drop(while: \.isWhitespace))
@@ -125,14 +94,14 @@ package struct TranscriptBuilder: Sendable {
     // The engine lists the text it chose among its alternatives; keep only the others.
     // Spacing is ignored, so a chosen " Fargate" also drops an alternative "Fargate".
     let trimmedChosen = chosen.trimmingCharacters(in: .whitespacesAndNewlines)
-    let others = alternatives.filter {
+    let others = (result.alternatives ?? []).filter {
       $0.trimmingCharacters(in: .whitespacesAndNewlines) != trimmedChosen
     }
     segments.append(
       Segment(
-        start: rounded(start),
-        end: rounded(end),
-        words: runs.map {
+        start: rounded(result.start),
+        end: rounded(result.end),
+        words: result.words.map {
           Word(
             text: $0.text, confidence: rounded($0.confidence), start: rounded($0.start),
             end: rounded($0.end))
@@ -150,12 +119,10 @@ package struct TranscriptBuilder: Sendable {
   package mutating func addAll<Results: AsyncSequence>(
     _ results: Results,
     onText: (String) -> Void
-  ) async -> (any Error)? where Results.Element == EngineResult {
+  ) async -> (any Error)? where Results.Element == Segment {
     do {
       for try await result in results {
-        let printed = add(
-          runs: result.runs, start: result.start, end: result.end,
-          alternatives: result.alternatives)
+        let printed = add(result)
         if !printed.isEmpty { onText(printed) }
       }
       return nil
@@ -173,15 +140,17 @@ package struct TranscriptBuilder: Sendable {
 }
 
 extension Transcript {
-  /// The transcript as one line of JSON, without the trailing newline.
+  /// Parses what `zeg listen --json` printed.
+  package static func parse(_ json: String) throws -> Transcript {
+    try JSONDecoder().decode(Transcript.self, from: Data(json.utf8))
+  }
+}
+
+extension Encodable {
+  /// The value as one line of JSON with sorted keys, without the trailing newline.
   package func jsonLine() throws -> String {
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
     return String(decoding: try encoder.encode(self), as: UTF8.self)
-  }
-
-  /// Parses what `zeg listen --json` printed.
-  package static func parse(_ json: String) throws -> Transcript {
-    try JSONDecoder().decode(Transcript.self, from: Data(json.utf8))
   }
 }

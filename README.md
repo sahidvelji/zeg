@@ -32,6 +32,10 @@ Early development.
   The first run downloads Apple's speech model for the locale.
   With `--ready-file <path>`, it creates that file once the microphone's audio
   reaches the speech engine, so the Spoon can show when to start speaking.
+  With `--finish`, it does what `zeg finish` does once stopped,
+  so one process records, applies the rules and saves the dictation.
+  If it hasn't heard everything 10 seconds after Ctrl-C,
+  even while still starting up, it gives up with an error.
 - `zeg finish`: applies replacement rules to text on stdin,
   appends a record to the history file, then prints the result.
   `zeg listen | zeg finish` is the whole pipeline.
@@ -112,13 +116,12 @@ spoon.Zeg:bindHotkeys({
 
 `pasteAgain` pastes the last dictation again into the focused window,
 for when the first paste went to the wrong place.
-After Hammerspoon restarts, it takes the last dictation from history;
-if `history` is changed in zeg's config,
-set `spoon.Zeg.history` to the same path.
+It remembers dictations only since Hammerspoon started;
+for older ones, browse the history file (see [History](#history)).
 
 The Spoon finds `zeg` on your login shell's `PATH`;
 set `spoon.Zeg.binary` to its full path to skip the lookup.
-If `zeg finish` reports a mistake in the config or a rule file,
+If zeg reports a mistake in a rule file,
 the Spoon shows it and still pastes the unchanged text.
 
 ## Configuration
@@ -221,7 +224,8 @@ any other backslash is an error, like any other mistake in a rule file.
 
 ## History
 
-`zeg finish` appends one JSON object per line to the history file,
+`zeg finish` and `zeg listen --finish` append one JSON object per line
+to the history file,
 before printing, so a dictation is saved even if pasting goes wrong.
 Records are never rewritten.
 The file holds text only, never audio,
@@ -229,7 +233,8 @@ and is created readable by you alone.
 Each record keeps the raw and final text,
 every replacement with the rule that made it and that rule's file,
 and the zeg and macOS versions.
-With `zeg finish --json`, it also keeps the locale and microphones used,
+With `zeg finish --json` or `zeg listen --finish`,
+it also keeps the locale and microphones used,
 every word's confidence and timing,
 about 60 bytes a word,
 and the engine's alternative transcriptions.
@@ -241,6 +246,13 @@ A reader should ignore fields it doesn't know,
 since later versions may add fields.
 Until zeg 1.0, a release may also rename or reshape fields,
 and its release notes say so.
+
+To copy an older dictation, pick it from the newest down
+(this uses [fzf](https://github.com/junegunn/fzf)):
+
+```sh
+tail -r ~/.local/share/zeg/history.jsonl | jq -r .final | fzf | pbcopy
+```
 
 ## Building
 

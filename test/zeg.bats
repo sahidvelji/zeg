@@ -64,6 +64,18 @@ completion_offers_every_subcommand() {
   [[ "$output" == *--json* ]]
 }
 
+@test "zeg listen rejects --finish with --json" {
+  run --separate-stderr "$zeg" listen --finish --json
+  [ "$status" -eq 64 ]
+  [[ "$stderr" == *"--finish and --json can't be used together"* ]]
+}
+
+@test "zeg listen rejects --app without --finish" {
+  run --separate-stderr "$zeg" listen --app com.example.editor
+  [ "$status" -eq 64 ]
+  [[ "$stderr" == *"--app needs --finish"* ]]
+}
+
 @test "zeg finish applies rules and prints no trailing newline" {
   "$zeg" finish --config config.toml --app com.example.editor \
     <<<'I use dynamo db daily.' >out
