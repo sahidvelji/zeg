@@ -93,6 +93,37 @@ import ZegCore
     #expect(record.segments == ["speechtranscriber": testTranscript.segments])
   }
 
+  @Test func recordsTheEngineTheTranscriptNames() throws {
+    let (config, history) = try setUp()
+    var transcript = testTranscript
+    transcript.engine = "dictationtranscriber"
+    _ = finish(
+      input: try transcript.jsonLine(), json: true, config: config, historyPath: history)
+    let record = try onlyRecord(history)
+    #expect(record.primary == "dictationtranscriber")
+    #expect(Array(record.outputs.keys) == ["dictationtranscriber"])
+    #expect(record.segments.map { Array($0.keys) } == ["dictationtranscriber"])
+  }
+
+  @Test func dropsValuesOutsideTheirRange() throws {
+    let (config, history) = try setUp()
+    var transcript = testTranscript
+    transcript.segments = [
+      Segment(
+        start: -1, end: 2,
+        words: [Word(text: "Deploy the Fargate service.", confidence: 1.5, start: -0.5, end: 2)])
+    ]
+    _ = finish(
+      input: try transcript.jsonLine(), json: true, config: config, historyPath: history)
+    #expect(
+      try onlyRecord(history).segments == [
+        "speechtranscriber": [
+          Segment(
+            start: nil, end: 2, words: [Word(text: "Deploy the Fargate service.", end: 2)])
+        ]
+      ])
+  }
+
   @Test func usesInputThatIsNotJSONAsPlainText() throws {
     let (config, history) = try setUp()
     let result = finish(
@@ -115,7 +146,7 @@ import ZegCore
     #expect(result.output == "I use DynamoDB.")
     #expect(
       result.warnings == [
-        "the input is not zeg listen --json output from this version; keeping only its text"
+        "the input is not a whole zeg listen --json transcript; keeping only its text"
       ])
     #expect(try onlyRecord(history).segments == nil)
   }

@@ -92,7 +92,7 @@ struct Listen: AsyncParsableCommand {
       targetFormat: targetFormat,
       inputContinuation: inputContinuation
     )
-    let output = Task { [json] in try await Self.collectResults(of: transcriber, printing: !json) }
+    let output = Task { [json] in await Self.collectResults(of: transcriber, printing: !json) }
     try capture.start()
     try await analyzer.start(inputSequence: inputSequence)
 
@@ -123,7 +123,7 @@ struct Listen: AsyncParsableCommand {
       output.cancel()
     }
     defer { deadline.cancel() }
-    let builder = try await output.value
+    let (builder, resultsError) = await output.value
 
     if json,
       let transcript = builder.transcript(
@@ -132,51 +132,44 @@ struct Listen: AsyncParsableCommand {
       do {
         FileHandle.standardOutput.write(Data((try transcript.jsonLine() + "\n").utf8))
       } catch {
-        // zeg finish --json keeps the text of a partial transcript.
+        // zeg finish --json takes input that isn't JSON as plain text.
         printError("warning: \(error); printing only the text")
-        let text = try JSONEncoder().encode(["text": transcript.text])
-        FileHandle.standardOutput.write(text + Data("\n".utf8))
+        FileHandle.standardOutput.write(Data((transcript.text + "\n").utf8))
       }
     }
-    if let finishError { throw finishError }
+    if let error = finishError ?? resultsError { throw error }
   }
 
   /// Collects each finalized result as it arrives, printing its text if `printing`,
-  /// until the results end or the task is cancelled.
+  /// until the results end or the task is cancelled. Returns what was collected,
+  /// plus the error the results ended with, if any.
   private static func collectResults(
     of transcriber: SpeechTranscriber,
     printing: Bool
-  ) async throws -> TranscriptBuilder {
+  ) async -> (TranscriptBuilder, (any Error)?) {
     var builder = TranscriptBuilder()
-    defer {
-      if printing, !builder.text.isEmpty, isatty(STDOUT_FILENO) != 0 {
-        FileHandle.standardOutput.write(Data("\n".utf8))
-      }
-    }
-    do {
-      for try await result in transcriber.results {
-        let runs = result.text.runs.map { run in
+    let results = transcriber.results.map { result in
+      TranscriptBuilder.EngineResult(
+        runs: result.text.runs.map { run in
           TranscriptBuilder.Run(
             text: String(result.text[run.range].characters),
             confidence: run.transcriptionConfidence,
             start: run.audioTimeRange?.start.seconds,
             end: run.audioTimeRange?.end.seconds
           )
-        }
-        let printed = builder.add(
-          runs: runs,
-          start: result.range.start.seconds,
-          end: result.range.end.seconds,
-          alternatives: result.alternatives.map { String($0.characters) }
-        )
-        if printing, !printed.isEmpty {
-          FileHandle.standardOutput.write(Data(printed.utf8))
-        }
-      }
-    } catch  where Task.isCancelled {
-      // Stopped by the deadline; keep what was collected.
+        },
+        start: result.range.start.seconds,
+        end: result.range.end.seconds,
+        alternatives: result.alternatives.map { String($0.characters) }
+      )
     }
-    return builder
+    let error = await builder.addAll(results) { text in
+      if printing { FileHandle.standardOutput.write(Data(text.utf8)) }
+    }
+    if printing, !builder.text.isEmpty, isatty(STDOUT_FILENO) != 0 {
+      FileHandle.standardOutput.write(Data("\n".utf8))
+    }
+    return (builder, error)
   }
 
   /// Returns a stream that yields once per SIGINT, replacing the default handler.

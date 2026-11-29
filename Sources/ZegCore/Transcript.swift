@@ -30,8 +30,9 @@ package struct Transcript: Codable, Equatable, Sendable {
 
 /// A stretch of audio that the engine finalized as one result.
 package struct Segment: Codable, Equatable, Sendable {
-  /// Where the segment starts and ends in the recording, in seconds, when known.
+  /// Where the segment starts in the recording, in seconds, when known.
   package var start: Double?
+  /// Where the segment ends in the recording, in seconds, when known.
   package var end: Double?
   /// The segment's words. Their texts, joined, give the segment's text exactly.
   package var words: [Word]
@@ -53,8 +54,9 @@ package struct Word: Codable, Equatable, Sendable {
   package var text: String
   /// How sure the engine was, from 0 to 1, when it said.
   package var confidence: Double?
-  /// Where the word starts and ends in the recording, in seconds, when known.
+  /// Where the word starts in the recording, in seconds, when known.
   package var start: Double?
+  /// Where the word ends in the recording, in seconds, when known.
   package var end: Double?
 
   package init(text: String, confidence: Double? = nil, start: Double? = nil, end: Double? = nil) {
@@ -82,6 +84,21 @@ package struct TranscriptBuilder: Sendable {
     }
   }
 
+  /// One finalized result from the engine.
+  package struct EngineResult: Sendable {
+    package var runs: [Run]
+    package var start: Double?
+    package var end: Double?
+    package var alternatives: [String]
+
+    package init(runs: [Run], start: Double?, end: Double?, alternatives: [String]) {
+      self.runs = runs
+      self.start = start
+      self.end = end
+      self.alternatives = alternatives
+    }
+  }
+
   package private(set) var text = ""
   package private(set) var segments: [Segment] = []
 
@@ -106,7 +123,11 @@ package struct TranscriptBuilder: Sendable {
       return (value * 1000).rounded() / 1000
     }
     // The engine lists the text it chose among its alternatives; keep only the others.
-    let others = alternatives.filter { $0 != chosen }
+    // Spacing is ignored, so a chosen " Fargate" also drops an alternative "Fargate".
+    let trimmedChosen = chosen.trimmingCharacters(in: .whitespacesAndNewlines)
+    let others = alternatives.filter {
+      $0.trimmingCharacters(in: .whitespacesAndNewlines) != trimmedChosen
+    }
     segments.append(
       Segment(
         start: rounded(start),
@@ -120,6 +141,27 @@ package struct TranscriptBuilder: Sendable {
       )
     )
     return printed
+  }
+
+  /// Adds each result until `results` ends, passing the text to print for each to `onText`.
+  ///
+  /// Returns the error the results ended with, or nil if they ended normally or the task
+  /// was cancelled. What was collected is kept either way, so a dictation is never lost.
+  package mutating func addAll<Results: AsyncSequence>(
+    _ results: Results,
+    onText: (String) -> Void
+  ) async -> (any Error)? where Results.Element == EngineResult {
+    do {
+      for try await result in results {
+        let printed = add(
+          runs: result.runs, start: result.start, end: result.end,
+          alternatives: result.alternatives)
+        if !printed.isEmpty { onText(printed) }
+      }
+      return nil
+    } catch {
+      return Task.isCancelled ? nil : error
+    }
   }
 
   /// The transcript so far, or nil if nothing was heard.
@@ -141,6 +183,27 @@ extension Transcript {
   /// Parses what `zeg listen --json` printed.
   package static func parse(_ json: String) throws -> Transcript {
     try JSONDecoder().decode(Transcript.self, from: Data(json.utf8))
+  }
+
+  /// The transcript with values outside their range dropped: a confidence outside 0 to 1
+  /// and negative times, which the engine never reports but other input might.
+  package func droppingInvalidValues() -> Transcript {
+    func time(_ value: Double?) -> Double? { value.flatMap { $0 >= 0 ? $0 : nil } }
+    var transcript = self
+    transcript.segments = segments.map { segment in
+      var segment = segment
+      segment.start = time(segment.start)
+      segment.end = time(segment.end)
+      segment.words = segment.words.map { word in
+        var word = word
+        word.confidence = word.confidence.flatMap { (0...1).contains($0) ? $0 : nil }
+        word.start = time(word.start)
+        word.end = time(word.end)
+        return word
+      }
+      return segment
+    }
+    return transcript
   }
 
   /// The `text` of a JSON object that isn't a whole transcript, such as one from

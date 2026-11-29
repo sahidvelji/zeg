@@ -35,14 +35,15 @@ package func finish(
   var transcript: Transcript?
   if json, !input.allSatisfy(\.isWhitespace) {
     do {
-      transcript = try Transcript.parse(input)
+      // Keep the record within its schema whatever produced the input.
+      transcript = try Transcript.parse(input).droppingInvalidValues()
       text = transcript?.text ?? input
     } catch {
       // Keep whatever text arrived rather than lose the dictation.
       if let partial = Transcript.text(ofPartial: input) {
         text = partial
         warnings.append(
-          "the input is not zeg listen --json output from this version; keeping only its text")
+          "the input is not a whole zeg listen --json transcript; keeping only its text")
       } else {
         warnings.append(
           "cannot read the input as zeg listen --json output; using it as plain text")

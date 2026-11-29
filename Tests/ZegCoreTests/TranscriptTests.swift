@@ -102,6 +102,59 @@ let testTranscript = Transcript(
     #expect(builder.transcript(engine: "e", locale: "en-CA", microphones: []) == nil)
   }
 
+  @Test func keepsWhitespaceBetweenSegmentsAfterTheFirst() {
+    var builder = TranscriptBuilder()
+    _ = builder.add(
+      runs: [Run(text: "Done.", confidence: nil, start: nil, end: nil)], start: 0, end: 1,
+      alternatives: [])
+    // As plain output does, so the text keeps the engine's spacing.
+    #expect(
+      builder.add(
+        runs: [Run(text: " ", confidence: nil, start: nil, end: nil)], start: 1, end: 2,
+        alternatives: []) == " ")
+    #expect(builder.text == "Done. ")
+    #expect(builder.segments.count == 2)
+  }
+
+  @Test func dropsTheChosenTextFromAlternativesIgnoringSpacing() {
+    var builder = TranscriptBuilder()
+    _ = builder.add(
+      runs: [Run(text: " Fargate", confidence: 0.6, start: 0, end: 1)], start: 0, end: 1,
+      alternatives: ["Fargate", " far gate"])
+    #expect(builder.segments.first?.alternatives == [" far gate"])
+    // Alternatives that leave out the chosen text are kept whole.
+    _ = builder.add(
+      runs: [Run(text: " service", confidence: 0.4, start: 1, end: 2)], start: 1, end: 2,
+      alternatives: [" Service"])
+    #expect(builder.segments.last?.alternatives == [" Service"])
+  }
+
+  @Test func keepsWhatWasCollectedWhenTheResultsFail() async {
+    struct EngineFailure: Error {}
+    let (results, continuation) = AsyncThrowingStream.makeStream(
+      of: TranscriptBuilder.EngineResult.self)
+    continuation.yield(
+      TranscriptBuilder.EngineResult(
+        runs: [Run(text: "Deploy the service.", confidence: 0.9, start: 0, end: 1)],
+        start: 0, end: 1, alternatives: []))
+    continuation.finish(throwing: EngineFailure())
+
+    var builder = TranscriptBuilder()
+    var printed: [String] = []
+    let error = await builder.addAll(results) { printed.append($0) }
+    #expect(error is EngineFailure)
+    #expect(printed == ["Deploy the service."])
+    #expect(builder.text == "Deploy the service.")
+  }
+
+  @Test func reportsNoErrorWhenTheResultsEnd() async {
+    let (results, continuation) = AsyncThrowingStream.makeStream(
+      of: TranscriptBuilder.EngineResult.self)
+    continuation.finish()
+    var builder = TranscriptBuilder()
+    #expect(await builder.addAll(results) { _ in } == nil)
+  }
+
   @Test func dropsTimesThatAreNotFinite() throws {
     var builder = TranscriptBuilder()
     _ = builder.add(
