@@ -241,6 +241,70 @@ EOF
   [ ! -e corrections.jsonl ]
 }
 
+@test "zeg accuracy says so when no dictation is reviewed" {
+  dictate 'A made-up line.' >/dev/null
+  run --separate-stderr "$zeg" accuracy --config config.toml
+  [ "$status" -eq 0 ]
+  [ "$output" = "No reviewed dictations." ]
+  [ -z "$stderr" ]
+}
+
+@test "zeg accuracy scores the engine and the rules" {
+  id="$(dictate 'Save it in dynamo db, then ship the far gate task.')"
+  dictate 'Not reviewed.' >/dev/null
+  printf 'far gate\tFargate\n' | "$zeg" correct --config config.toml "$id"
+  run --separate-stderr "$zeg" accuracy --config config.toml
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(
+    cat <<'EOF'
+locale   microphone  engine                   dictations  words    WER  right
+unknown  unknown     speechtranscriber                 1      9  44.4%    0/1
+unknown  unknown     speechtranscriber+rules           1      9  22.2%      -
+EOF
+  )" ]
+}
+
+@test "zeg accuracy compares every engine in a record's outputs" {
+  cat >history.jsonl <<'EOF'
+{"id":"0190b5d2-0000-7000-8000-000000000001","ts":"2027-01-15T03:00:00-05:00","primary":"speechtranscriber","outputs":{"speechtranscriber":"Ship the far gate task.","shadow":"ship the Fargate task"},"final":"Ship the far gate task.","replacements":[],"zeg_version":"0.3.0","macos_version":"26.1.0","locale":"en-CA","microphones":["Made-up Mic"]}
+EOF
+  printf 'far gate\tFargate\n' |
+    "$zeg" correct --config config.toml 0190b5d2-0000-7000-8000-000000000001
+  run --separate-stderr "$zeg" accuracy --config config.toml
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(
+    cat <<'EOF'
+locale  microphone   engine                   dictations  words    WER  right
+en-CA   Made-up Mic  shadow                            1      4   0.0%    1/1
+en-CA   Made-up Mic  speechtranscriber                 1      4  50.0%    0/1
+en-CA   Made-up Mic  speechtranscriber+rules           1      4  50.0%      -
+EOF
+  )" ]
+}
+
+@test "zeg accuracy uses the latest correction of a dictation" {
+  id="$(dictate 'Ship the far gate task.')"
+  printf 'far gate\tFargate\n' | "$zeg" correct --config config.toml "$id"
+  "$zeg" correct --config config.toml "$id" </dev/null
+  run --separate-stderr "$zeg" accuracy --config config.toml
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(
+    cat <<'EOF'
+locale   microphone  engine                   dictations  words   WER  right
+unknown  unknown     speechtranscriber                 1      5  0.0%    0/0
+unknown  unknown     speechtranscriber+rules           1      5  0.0%      -
+EOF
+  )" ]
+}
+
+@test "zeg accuracy fails on a broken corrections line, naming it" {
+  dictate 'A made-up line.' >/dev/null
+  echo 'not json' >corrections.jsonl
+  run --separate-stderr "$zeg" accuracy --config config.toml
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"corrections.jsonl:1: not a correction record"* ]]
+}
+
 @test "review digest lists unreviewed entries with unsure words from the final text" {
   reviewed="$(dictate 'A made-up line.')"
   "$zeg" correct --config config.toml "$reviewed" </dev/null

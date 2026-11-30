@@ -138,33 +138,62 @@ package struct History: Sendable {
   /// Lines before the match must be JSON objects with a string `id`,
   /// and the match must have a string `final`; the first line that doesn't is an error.
   /// Other fields aren't read, so records of any shape work, and lines after the match
-  /// aren't read at all.
+  /// aren't decoded at all.
   package func finalText(id: String) throws -> String? {
-    guard FileManager.default.fileExists(atPath: path) else { return nil }
-    let text: String
-    do {
-      text = try String(contentsOfFile: path, encoding: .utf8)
-    } catch {
-      throw HistoryReadError(path: path, line: nil, reason: "cannot read the history file")
-    }
     struct Identified: Decodable { let id: String }
     struct Final: Decodable { let final: String }
-    let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
-    for (index, line) in lines.enumerated() where !line.isEmpty {
+    for (number, line) in try readLines(path, kind: "history") {
       let data = Data(line.utf8)
       do {
         guard try JSONDecoder().decode(Identified.self, from: data).id == id else { continue }
         return try JSONDecoder().decode(Final.self, from: data).final
       } catch {
-        throw HistoryReadError(path: path, line: index + 1, reason: "not a history record")
+        throw ReadError(path: path, line: number, reason: "not a history record")
       }
     }
     return nil
   }
+
+  /// Returns the texts of the first record with each of `ids`, keyed by id,
+  /// leaving out ids with no record; there are none without a history file.
+  ///
+  /// Every line must be a JSON object with a string `id`, and each match must have
+  /// the fields ``DictationText`` reads; the first line that doesn't is an error.
+  /// Other fields aren't read, so records of any shape work.
+  package func texts(ids: Set<String>) throws -> [String: DictationText] {
+    struct Identified: Decodable { let id: String }
+    var found: [String: DictationText] = [:]
+    for (number, line) in try readLines(path, kind: "history") {
+      let data = Data(line.utf8)
+      do {
+        let id = try JSONDecoder().decode(Identified.self, from: data).id
+        guard ids.contains(id), found[id] == nil else { continue }
+        found[id] = try JSONDecoder().decode(DictationText.self, from: data)
+      } catch {
+        throw ReadError(path: path, line: number, reason: "not a history record")
+      }
+    }
+    return found
+  }
 }
 
-/// The history file could not be read.
-package struct HistoryReadError: Error, Equatable, CustomStringConvertible {
+/// Returns the non-empty lines of the file at `path` with their line numbers,
+/// or none if there is no file; `kind` names the file in errors.
+func readLines(_ path: String, kind: String) throws -> [(number: Int, line: Substring)] {
+  guard FileManager.default.fileExists(atPath: path) else { return [] }
+  let text: String
+  do {
+    text = try String(contentsOfFile: path, encoding: .utf8)
+  } catch {
+    throw ReadError(path: path, line: nil, reason: "cannot read the \(kind) file")
+  }
+  return text.split(separator: "\n", omittingEmptySubsequences: false).enumerated()
+    .filter { !$0.element.isEmpty }
+    .map { (number: $0.offset + 1, line: $0.element) }
+}
+
+/// A history or corrections file could not be read.
+package struct ReadError: Error, Equatable, CustomStringConvertible {
   package let path: String
   /// The line with the problem, when the problem is in one line.
   package let line: Int?

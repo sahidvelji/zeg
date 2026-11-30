@@ -158,7 +158,7 @@ import ZegCore
     let directory = temporaryDirectory()
     try appendPrivately("not json", to: directory + "/history.jsonl")
     #expect(
-      throws: HistoryReadError(
+      throws: ReadError(
         path: directory + "/history.jsonl", line: 1, reason: "not a history record")
     ) {
       try History(path: directory + "/history.jsonl").finalText(id: "x")
@@ -172,7 +172,7 @@ import ZegCore
     try appendPrivately("not json", to: path)
     #expect(try History(path: path).finalText(id: "b") == "Another made-up line.")
     #expect(
-      throws: HistoryReadError(path: path, line: 1, reason: "not a history record")
+      throws: ReadError(path: path, line: 1, reason: "not a history record")
     ) {
       try History(path: path).finalText(id: "a")
     }
