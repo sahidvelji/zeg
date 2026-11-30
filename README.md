@@ -347,6 +347,41 @@ The review skill writes corrections with `--source review`;
 by hand, the source is `manual`.
 Like history, the file is created readable by you alone.
 
+## Accuracy
+
+`zeg accuracy` scores each engine against the corrections,
+taking the latest corrected text of each reviewed dictation as the answer key:
+
+<!-- rumdl-disable MD013 -->
+```text
+locale  microphone   engine                   dictations  words   WER  phrases  right
+en-CA   Made-up Mic  speechtranscriber                12    180  6.1%        9      0
+en-CA   Made-up Mic  speechtranscriber+rules          12    180  5.0%        9      0
+```
+<!-- rumdl-enable MD013 -->
+
+There is a row for each locale, microphone and engine,
+so engines are compared on the same dictations.
+Each engine gets a row for its raw text,
+and the primary engine a `+rules` row for the final text,
+which shows how much the replacement rules help.
+Words are split on whitespace, lowercased and trimmed of punctuation.
+
+- **dictations**: reviewed dictations with text from the engine.
+- **words**: words in their corrected text.
+- **WER**: the word error rate,
+  the fewest words substituted, deleted or inserted
+  to turn the engine's text into the corrected text, over **words**.
+  It can exceed 100%.
+  The `+rules` row's WER is the share of words the corrections changed.
+- **phrases**: the corrections' changes that change words,
+  not only punctuation or case.
+- **right**: the phrases the engine got right:
+  its text has the meant words in a row,
+  or, for a change that deletes text, lacks the heard words.
+  Corrections fix the final text, so the `+rules` row rarely gets one right;
+  another engine's right phrases are ones the primary engine missed.
+
 ## Building
 
 Requires macOS 26 on Apple silicon,

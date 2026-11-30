@@ -176,3 +176,20 @@ package func correct(
     id: id, final: final, changes: changes, source: source, platform: platform, date: date)
   try appendPrivately(record.jsonLine(), to: correctionsPath)
 }
+
+/// Returns the latest correction of each history record in the file at `path`, keyed by id:
+/// the last line for that id. There are none without a corrections file.
+///
+/// Every line must be a correction record; the first one that isn't is an error.
+package func latestCorrections(path: String) throws -> [String: CorrectionRecord] {
+  var latest: [String: CorrectionRecord] = [:]
+  for (number, line) in try readLines(path, kind: "corrections") {
+    do {
+      let record = try JSONDecoder().decode(CorrectionRecord.self, from: Data(line.utf8))
+      latest[record.id] = record
+    } catch {
+      throw ReadError(path: path, line: number, reason: "not a correction record")
+    }
+  }
+  return latest
+}
