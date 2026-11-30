@@ -328,7 +328,7 @@ and a prompt for another model doesn't need the tidying.
 
 If the command can't be found or started,
 exits with an error, prints nothing,
-prints less than half or more than twice as much as the text,
+prints less than half or more than twice as much as a longer text,
 as a model that answered the text would,
 or takes longer than 15 seconds,
 zeg prints the text as the rules left it, so the dictation isn't lost,

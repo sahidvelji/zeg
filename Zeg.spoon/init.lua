@@ -186,7 +186,7 @@ end
 
 -- Ends recording of a dictation zeg will clean up: the pill stays,
 -- grey, until zeg prints the text.
-local function showCleaning()
+local function showFinishing()
   escape:disable()
   if pillTimer ~= nil then
     pillTimer:stop()
@@ -194,8 +194,9 @@ local function showCleaning()
   end
   if pill ~= nil then
     pill[2].fillColor = { white = 0.6 }
-    pill[3].textSize = 12
-    pill[3].text = "cleaning"
+    -- Small enough to fit the pill's width.
+    pill[3].textSize = 11
+    pill[3].text = "finishing"
   end
 end
 
@@ -256,10 +257,11 @@ local function start(cleanup)
       showError(stderr, "listen failed with status " .. exitCode)
     else
       -- Such as a cleanup that failed, so the text is pasted uncleaned;
-      -- other stderr, such as the cleanup command's own, is left out.
+      -- other stderr, such as the cleanup command's own, is left out,
+      -- and so is a missing microphone, which the pill already showed.
       local warnings = {}
       for line in (stderr or ""):gmatch("[^\n]+") do
-        if line:find("^warning: ") then
+        if line:find("^warning: ") and not line:find("^warning: none of the microphones") then
           table.insert(warnings, line)
         end
       end
@@ -316,7 +318,7 @@ local function press(cleanup)
     -- zeg exits by itself if finishing hangs, so the Spoon never stays stuck.
     state = "stopping"
     if cleaning then
-      showCleaning()
+      showFinishing()
     else
       stopRecording()
     end

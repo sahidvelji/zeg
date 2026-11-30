@@ -14,6 +14,9 @@ package struct Cleanup: Sendable {
   /// How long zeg waits for the rest of the output once the command has exited,
   /// in case a process it left running in the background still holds its stdout.
   static let outputGraceSeconds = 0.5
+  /// How many characters longer or shorter than the text the cleaned text may always be;
+  /// beyond that, it must be at least half and at most twice as long.
+  static let maxLengthChange = 20
 
   package init(command: [String], timeoutSeconds: Double = defaultTimeoutSeconds) {
     self.command = command
@@ -57,19 +60,21 @@ package struct Cleanup: Sendable {
     process.standardOutput = output
     // The command's own errors go to zeg's stderr.
 
+    // Caught from before the command starts until zeg has its result,
+    // so no signal in between ends zeg with nothing saved.
+    let interruption = Interruption()
     let exited = DispatchSemaphore(value: 0)
-    process.terminationHandler = { _ in exited.signal() }
+    process.terminationHandler = { _ in
+      interruption.commandExited()
+      exited.signal()
+    }
     do {
       try process.run()
     } catch {
+      interruption.stop()
       return .failed("can't run the cleanup command: \(error.localizedDescription)")
     }
-
-    // Signals ignored before run() would stay ignored in the command, so these come after.
-    // A command that exits without reading its input would kill zeg with SIGPIPE.
-    signal(SIGPIPE, SIG_IGN)
-    let interruption = Interruption(killing: process.processIdentifier)
-    defer { interruption.stop() }
+    interruption.watch(process.processIdentifier)
 
     let prompt = Data(Self.prompt(for: text).utf8)
     DispatchQueue.global().async {
@@ -88,18 +93,22 @@ package struct Cleanup: Sendable {
       read.signal()
     }
 
-    let finished = exited.wait(timeout: .now() + timeoutSeconds) == .success
-    if !finished { kill(process.processIdentifier, SIGKILL) }
-    if let signal = interruption.signal { return .interrupted(signal) }
-    guard finished else {
+    let outcome: CleanupOutcome
+    if exited.wait(timeout: .now() + timeoutSeconds) == .success {
+      _ = read.wait(timeout: .now() + Self.outputGraceSeconds)
+      let status =
+        process.terminationReason == .uncaughtSignal
+        ? -process.terminationStatus : process.terminationStatus
+      outcome = Self.outcome(status: status, output: stdout.text, input: text)
+    } else {
+      interruption.killCommand()
       let seconds = String(format: "%g", timeoutSeconds)
-      return .failed("the cleanup command took longer than \(seconds) seconds")
+      outcome = .failed("the cleanup command took longer than \(seconds) seconds")
     }
-    _ = read.wait(timeout: .now() + Self.outputGraceSeconds)
-    let status =
-      process.terminationReason == .uncaughtSignal
-      ? -process.terminationStatus : process.terminationStatus
-    return Self.outcome(status: status, output: stdout.text, input: text)
+    // Checked once the signals are no longer caught, so none is missed.
+    interruption.stop()
+    if let signal = interruption.signal { return .interrupted(signal) }
+    return outcome
   }
 
   /// Decides what a finished command gave for `input`: the cleaned text if it exited
@@ -111,11 +120,14 @@ package struct Cleanup: Sendable {
     let text = output.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !text.isEmpty else { return .failed("the cleanup command printed nothing") }
     let original = input.trimmingCharacters(in: .whitespacesAndNewlines).count
-    // A model that answered or summarized the text rather than correcting it.
-    guard Double(text.count) >= 0.5 * Double(original), text.count <= 2 * original else {
+    // A model that answered or summarized the text rather than correcting it
+    // changes its length a lot; a short text's length changes a lot anyway,
+    // as when "twenty five percent" becomes "25%.".
+    let ratio = Double(text.count) / Double(max(original, 1))
+    guard abs(text.count - original) <= maxLengthChange || (0.5...2).contains(ratio) else {
       return .failed(
         "the cleanup command printed \(text.count) characters for \(original), "
-          + "so it may have rewritten the text instead of correcting it")
+          + "which looks like a rewrite rather than a correction")
     }
     return .cleaned(text)
   }
@@ -141,25 +153,49 @@ private final class OutputBuffer: @unchecked Sendable {
 }
 
 /// Catches SIGINT and SIGTERM while the cleanup command runs,
-/// killing the command and noting the first signal.
+/// noting the first one and killing the command,
+/// and ignores SIGPIPE, which a command that exits without reading its input would cause.
 private final class Interruption: @unchecked Sendable {
   private let lock = NSLock()
   private var received: Int32?
+  private var pid: pid_t?
+  private var exited = false
   private var sources: [any DispatchSourceSignal] = []
   private var previous: [(Int32, sig_t?)] = []
 
-  init(killing pid: pid_t) {
+  init() {
+    previous.append((SIGPIPE, Darwin.signal(SIGPIPE, SIG_IGN)))
     for number in [SIGINT, SIGTERM] {
       previous.append((number, Darwin.signal(number, SIG_IGN)))
       let source = DispatchSource.makeSignalSource(signal: number, queue: .global())
       source.setEventHandler { [weak self] in
-        // Noted before the kill, so the waiting thread sees it once the command dies.
-        if let self { lock.withLock { received = received ?? number } }
-        kill(pid, SIGKILL)
+        guard let self else { return }
+        lock.withLock {
+          self.received = self.received ?? number
+          self.killLocked()
+        }
       }
       source.resume()
       sources.append(source)
     }
+  }
+
+  /// Starts killing the command `pid` on a signal, at once if one has arrived.
+  func watch(_ pid: pid_t) {
+    lock.withLock {
+      self.pid = pid
+      if received != nil { killLocked() }
+    }
+  }
+
+  /// Notes that the command has exited, so its process ID is never killed after.
+  func commandExited() { lock.withLock { exited = true } }
+
+  /// Kills the command if it is still running.
+  func killCommand() { lock.withLock { killLocked() } }
+
+  private func killLocked() {
+    if let pid, !exited { kill(pid, SIGKILL) }
   }
 
   /// The first signal caught, if any.

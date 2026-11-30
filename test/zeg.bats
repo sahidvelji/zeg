@@ -234,19 +234,23 @@ use_cleanup_command() {
   [[ "$stderr" == *"the cleanup command exited with status 127"* ]]
 }
 
-@test "zeg finish --cleanup saves the text and kills the command on SIGTERM" {
+# Sends zeg finish --cleanup the signal given while a sleeping cleanup command runs,
+# and passes if zeg exits with the status given, prints nothing,
+# saves the text without cleaning it up, and leaves no command running.
+interrupt_cleanup() {
+  local signal="$1" expected="$2" zeg_pid status=0 child
   # shellcheck disable=SC2016 # $$ is for the script to expand.
   use_cleanup_command clean 'echo $$ >child.pid; exec sleep 30'
   "$zeg" finish --config config.toml --cleanup <<<'I use dynamo db daily.' >out &
-  local zeg_pid=$! status=0 child
+  zeg_pid=$!
   for _ in $(seq 50); do
     [ -s child.pid ] && break
     sleep 0.1
   done
   child="$(cat child.pid)"
-  kill -TERM "$zeg_pid"
+  kill -"$signal" "$zeg_pid"
   wait "$zeg_pid" || status=$?
-  [ "$status" -eq 143 ]
+  [ "$status" -eq "$expected" ]
   [ ! -s out ]
   newest_record_matches '.final == "I use DynamoDB daily." and (has("cleaned") | not)'
   # The command is gone, once something has reaped it.
@@ -255,6 +259,14 @@ use_cleanup_command() {
     sleep 0.1
   done
   run ! kill -0 "$child"
+}
+
+@test "zeg finish --cleanup saves the text and kills the command on SIGTERM" {
+  interrupt_cleanup TERM 143
+}
+
+@test "zeg finish --cleanup saves the text and kills the command on SIGINT" {
+  interrupt_cleanup INT 130
 }
 
 @test "zeg listen rejects --cleanup without --finish" {

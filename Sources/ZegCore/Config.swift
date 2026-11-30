@@ -211,6 +211,13 @@ package struct Config: Equatable, Sendable {
         guard let name = command.first, !name.isEmpty else {
           throw fail("cleanup_command must start with the command to run")
         }
+        // zeg runs the command through /usr/bin/env, which would read these as its own.
+        if name.contains("/"), !name.hasPrefix("/") {
+          throw fail("cleanup_command must start with a command name or an absolute path")
+        }
+        if name.hasPrefix("-") || name.contains("=") {
+          throw fail("cleanup_command's command must not start with - or contain =")
+        }
         return command
       })
     {

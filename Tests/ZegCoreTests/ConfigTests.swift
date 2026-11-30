@@ -94,6 +94,19 @@ private func write(_ contents: String, to path: String) throws {
     ("cleanup_command = [1]", "cleanup_command must be an array of strings"),
     ("cleanup_command = []", "cleanup_command must start with the command to run"),
     ("cleanup_command = [\"\", \"-p\"]", "cleanup_command must start with the command to run"),
+    (
+      "cleanup_command = [\"bin/clean\"]",
+      "cleanup_command must start with a command name or an absolute path"
+    ),
+    (
+      "cleanup_command = [\"~/bin/clean\"]",
+      "cleanup_command must start with a command name or an absolute path"
+    ),
+    ("cleanup_command = [\"-i\"]", "cleanup_command's command must not start with - or contain ="),
+    (
+      "cleanup_command = [\"MODE=fast\", \"clean\"]",
+      "cleanup_command's command must not start with - or contain ="
+    ),
   ])
   func explainsValuesOfTheWrongType(text: String, reason: String) {
     #expect(throws: ConfigError(path: "/c/config.toml", reason: reason)) {

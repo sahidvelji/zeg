@@ -2,7 +2,9 @@ import Foundation
 import Testing
 import ZegCore
 
-@Suite struct CleanupTests {
+// Serialized, with the suite of finish() tests inside it, because a cleanup
+// catches signals for the whole process while it runs and some tests send them.
+@Suite(.serialized) struct CleanupTests {
   @Test func promptWrapsTheTextInTagsBetweenTheInstructions() throws {
     let prompt = Cleanup.prompt(for: "their going to the shop")
     #expect(
@@ -46,13 +48,29 @@ import ZegCore
       Cleanup.outcome(status: status, output: output, input: "made-up words") == .failed(reason))
   }
 
-  @Test(arguments: ["Sure.", "Here is the corrected text, which I fixed: made-up words"])
-  func failsOnOutputMuchShorterOrLongerThanTheText(output: String) {
+  @Test(arguments: [
+    ("ok", "Okay."),
+    ("um uh so yeah", "Yeah."),
+    ("twenty five percent", "25%."),
+  ])
+  func keepsAShortTextWhoseLengthChangedALot(input: String, output: String) {
+    #expect(Cleanup.outcome(status: 0, output: output, input: input) == .cleaned(output))
+  }
+
+  @Test(arguments: [
+    "Sure, I can help with that.",
+    """
+    Here is the corrected text. I fixed the spelling of several words, the punctuation \
+    and the grammar: the made-up meeting moved to Thursday at three.
+    """,
+  ])
+  func failsOnOutputMuchShorterOrLongerThanALongerText(output: String) {
+    let input = "the made up meeting moved to thursday at three so bring the slides"
     #expect(
-      Cleanup.outcome(status: 0, output: output, input: "made-up words")
+      Cleanup.outcome(status: 0, output: output, input: input)
         == .failed(
-          "the cleanup command printed \(output.count) characters for 13, "
-            + "so it may have rewritten the text instead of correcting it"))
+          "the cleanup command printed \(output.count) characters for \(input.count), "
+            + "which looks like a rewrite rather than a correction"))
   }
 
   @Test func runsTheCommandOnPathWithThePromptOnStdin() {
@@ -96,39 +114,66 @@ import ZegCore
     let expected = Cleanup.prompt(for: text).trimmingCharacters(in: .whitespacesAndNewlines)
     #expect(cleanup.run(on: text) == .cleaned(expected))
   }
+
+  @Test func catchesASignalWhileWaitingForTheRestOfTheOutput() {
+    // Exits at once but leaves a process holding stdout, which signals zeg meanwhile.
+    let cleanup = Cleanup(command: [
+      "sh", "-c", "cat >/dev/null; echo Made-up words.; (sleep 0.2; kill -TERM $PPID; sleep 1) &",
+    ])
+    #expect(cleanup.run(on: "made-up words") == .interrupted(SIGTERM))
+  }
 }
 
-@Suite struct FinishingWithCleanupTests {
-  private func historyPath() -> String {
-    FileManager.default.temporaryDirectory
-      .appending(path: "zeg-tests-\(UUID().uuidString)/history.jsonl").path
-  }
+extension CleanupTests {
+  @Suite struct FinishingWithCleanupTests {
+    private func historyPath() -> String {
+      FileManager.default.temporaryDirectory
+        .appending(path: "zeg-tests-\(UUID().uuidString)/history.jsonl").path
+    }
 
-  private func onlyRecord(_ path: String) throws -> HistoryRecord {
-    let lines = try String(contentsOfFile: path, encoding: .utf8).split(separator: "\n")
-    #expect(lines.count == 1)
-    return try JSONDecoder().decode(HistoryRecord.self, from: Data(try #require(lines.first).utf8))
-  }
+    private func onlyRecord(_ path: String) throws -> HistoryRecord {
+      let lines = try String(contentsOfFile: path, encoding: .utf8).split(separator: "\n")
+      #expect(lines.count == 1)
+      return try JSONDecoder().decode(
+        HistoryRecord.self, from: Data(try #require(lines.first).utf8))
+    }
 
-  @Test func printsAndRecordsTheCleanedText() throws {
-    let history = historyPath()
-    let rules = try RuleSet(files: [(source: "/r.tsv", contents: "dynamo db\tDynamoDB")])
-    let result = try finish(
-      input: "i use dynamo db", rules: rules,
-      cleanup: Cleanup(command: ["/bin/echo", "I use DynamoDB."]), historyPath: history)
-    #expect(result == FinishResult(output: "I use DynamoDB.", warnings: []))
-    let record = try onlyRecord(history)
-    #expect(record.final == "i use DynamoDB")
-    #expect(record.cleaned == "I use DynamoDB.")
-  }
+    @Test func printsAndRecordsTheCleanedText() throws {
+      let history = historyPath()
+      let rules = try RuleSet(files: [(source: "/r.tsv", contents: "dynamo db\tDynamoDB")])
+      let result = try finish(
+        input: "i use dynamo db", rules: rules,
+        cleanup: Cleanup(command: ["/bin/echo", "I use DynamoDB."]), historyPath: history)
+      #expect(result == FinishResult(output: "I use DynamoDB.", warnings: []))
+      let record = try onlyRecord(history)
+      #expect(record.final == "i use DynamoDB")
+      #expect(record.cleaned == "I use DynamoDB.")
+    }
 
-  @Test func fallsBackToTheRulesOutput() throws {
-    let history = historyPath()
-    let result = try finish(
-      input: "i use dynamo db", rules: try RuleSet(files: []),
-      cleanup: Cleanup(command: ["/usr/bin/false"]), historyPath: history)
-    let warning = "the cleanup command exited with status 1, so the text was not cleaned up"
-    #expect(result == FinishResult(output: "i use dynamo db", warnings: [warning]))
-    #expect(try onlyRecord(history).cleaned == nil)
+    @Test func fallsBackToTheRulesOutput() throws {
+      let history = historyPath()
+      let result = try finish(
+        input: "i use dynamo db", rules: try RuleSet(files: []),
+        cleanup: Cleanup(command: ["/usr/bin/false"]), historyPath: history)
+      let warning = "the cleanup command exited with status 1, so the text was not cleaned up"
+      #expect(result == FinishResult(output: "i use dynamo db", warnings: [warning]))
+      #expect(try onlyRecord(history).cleaned == nil)
+    }
+
+    @Test func savesTheTextAndPrintsNothingWhenInterrupted() throws {
+      let history = historyPath()
+      let result = try finish(
+        input: "i use dynamo db", rules: try RuleSet(files: []),
+        cleanup: Cleanup(command: ["sh", "-c", "kill -TERM $PPID; sleep 5"]), historyPath: history)
+      #expect(
+        result
+          == FinishResult(
+            output: nil,
+            warnings: ["the cleanup was interrupted, so the text was saved but not cleaned up"],
+            interruption: SIGTERM))
+      let record = try onlyRecord(history)
+      #expect(record.final == "i use dynamo db")
+      #expect(record.cleaned == nil)
+    }
   }
 }

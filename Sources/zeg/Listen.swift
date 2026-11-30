@@ -91,6 +91,8 @@ struct Listen: AsyncParsableCommand {
 
   @MainActor
   func run() async throws {
+    // The parent-exit watch stops zeg with SIGTERM, which a launcher may have ignored.
+    signal(SIGTERM, SIG_DFL)
     // If zeg hasn't heard everything soon after SIGINT, even while still starting up,
     // it gives up rather than leave its caller waiting; cancelled once results are in.
     let stopTimeout = DispatchWorkItem {
