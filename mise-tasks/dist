@@ -26,11 +26,13 @@ swift build --configuration release
   exit 1
 }
 
-# zeg sits at the archive root, where mise's github backend looks for it.
+# zeg sits at the archive root, where mise's github backend looks for it,
+# and Zeg.spoon beside it, for Hammerspoon to load through a link.
 staging="$(mktemp --directory)"
 cp .build/release/zeg LICENSE README.md "$staging/"
+cp -R Zeg.spoon "$staging/"
 mkdir -p dist
 archive="dist/zeg-$version-macos-arm64.tar.gz"
-tar --create --gzip --file "$archive" --directory "$staging" zeg LICENSE README.md
+tar --create --gzip --file "$archive" --directory "$staging" zeg Zeg.spoon LICENSE README.md
 rm -rf "$staging"
 echo "$archive"
