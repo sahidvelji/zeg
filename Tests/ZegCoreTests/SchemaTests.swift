@@ -180,11 +180,10 @@ private func expectTypes(of object: [String: Any], match schema: [String: Any]) 
 
 @Suite struct CorrectionRecordSchemaTests {
   private func record() throws -> [String: Any] {
-    let history = HistoryRecord(
-      raw: "Deploy it to far gate.", rules: try RuleSet(files: []), platform: testPlatform)
     let line = try CorrectionRecord(
-      correcting: history, changes: [Change(heard: "far gate", meant: "Fargate")],
-      source: "manual", platform: testPlatform
+      id: makeUUIDv7(), final: "Deploy it to far gate.",
+      changes: [Change(heard: "far gate", meant: "Fargate")], source: .manual,
+      platform: testPlatform
     ).jsonLine()
     return try #require(JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])
   }
@@ -201,6 +200,11 @@ private func expectTypes(of object: [String: Any], match schema: [String: Any]) 
     try expectTypes(of: record(), match: schema("correction-record.schema.json"))
     let changes = try #require(try record()["changes"] as? [[String]])
     #expect(changes == [["far gate", "Fargate"]])
+  }
+
+  @Test func listsEverySource() throws {
+    let source = try #require(try properties(schema("correction-record.schema.json"))["source"])
+    #expect(source["enum"] as? [String] == CorrectionSource.allCases.map(\.rawValue))
   }
 
   @Test func matchesTheHistoryIds() throws {

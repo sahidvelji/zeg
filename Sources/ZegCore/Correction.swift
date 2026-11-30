@@ -13,9 +13,10 @@ package struct Change: Equatable, Sendable {
   }
 
   /// Parses changes given one per line as `heard<TAB>meant`, skipping blank lines.
+  /// Any line ending, `\r\n` included, ends a line.
   package static func parse(_ text: String) throws -> [Change] {
     var changes: [Change] = []
-    let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+    let lines = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
     for (index, line) in lines.enumerated() where !line.allSatisfy(\.isWhitespace) {
       let columns = line.split(separator: "\t", omittingEmptySubsequences: false)
       guard columns.count == 2 else {
@@ -27,6 +28,17 @@ package struct Change: Equatable, Sendable {
       changes.append(Change(heard: String(columns[0]), meant: String(columns[1])))
     }
     return changes
+  }
+
+  /// Where `heard` occurs in `text` as whole words: not touching a letter or digit
+  /// at either edge. Case-sensitive.
+  func ranges(in text: NSString) throws -> [NSRange] {
+    let pattern =
+      "(?<![\\p{L}\\p{N}])" + NSRegularExpression.escapedPattern(for: heard)
+      + "(?![\\p{L}\\p{N}])"
+    let regex = try NSRegularExpression(pattern: pattern)
+    return regex.matches(in: text as String, range: NSRange(location: 0, length: text.length))
+      .map(\.range)
   }
 }
 
@@ -49,6 +61,14 @@ extension Change: Codable {
   }
 }
 
+/// What made a correction.
+package enum CorrectionSource: String, Codable, CaseIterable, Sendable {
+  /// Someone running `zeg correct` by hand.
+  case manual
+  /// The review skill.
+  case review
+}
+
 /// A correction or change could not be made.
 package struct CorrectionError: Error, Equatable, CustomStringConvertible {
   package let description: String
@@ -61,7 +81,7 @@ package struct CorrectionError: Error, Equatable, CustomStringConvertible {
 /// What a history record should have said: a single line of JSON in the corrections file.
 ///
 /// A record with no changes says the dictation was reviewed and was right.
-/// Several records may refer to one history record; the latest wins.
+/// The latest record for a history record replaces any earlier ones.
 /// Like history, records are append-only: add fields, but never rename or remove them.
 package struct CorrectionRecord: Codable, Equatable, Sendable {
   /// The id of the history record corrected.
@@ -70,10 +90,10 @@ package struct CorrectionRecord: Codable, Equatable, Sendable {
   package var ts: String
   /// The history record's final text with every change made.
   package var corrected: String
-  /// The changes, in the order they were made.
+  /// The changes, as given.
   package var changes: [Change]
-  /// What made the correction, such as `manual` or `review`.
-  package var source: String
+  /// What made the correction.
+  package var source: CorrectionSource
   /// The zeg version that made the record.
   package var zegVersion: String
 
@@ -83,26 +103,52 @@ package struct CorrectionRecord: Codable, Equatable, Sendable {
     case zegVersion = "zeg_version"
   }
 
-  /// Makes `changes` to `history`'s final text, in order,
-  /// replacing every occurrence of each heard text.
+  /// Makes `changes` to `final`, the final text of the history record `id`,
+  /// replacing every occurrence of each heard text in one pass.
   ///
-  /// Each heard text must occur in the final text, exactly and with the same case.
+  /// Each heard text must occur in `final` as whole words, with the same case,
+  /// and must not be listed twice or overlap another change's occurrences.
   package init(
-    correcting history: HistoryRecord,
+    id: String,
+    final: String,
     changes: [Change],
-    source: String,
+    source: CorrectionSource,
     platform: Platform = .current,
     date: Date = Date(),
     timeZone: TimeZone = .current
   ) throws {
-    var corrected = history.final
-    for change in changes {
-      guard history.final.contains(change.heard) else {
-        throw CorrectionError("\"\(change.heard)\" is not in the final text of \(history.id)")
+    let text = final as NSString
+    var matches: [(range: NSRange, meant: String)] = []
+    var owners: [(range: NSRange, heard: String)] = []
+    for (index, change) in changes.enumerated() {
+      if changes[..<index].contains(where: { $0.heard == change.heard }) {
+        throw CorrectionError("\"\(change.heard)\" is listed twice")
       }
-      corrected = corrected.replacing(change.heard, with: change.meant)
+      let ranges = try change.ranges(in: text)
+      guard !ranges.isEmpty else {
+        throw CorrectionError(
+          "\"\(change.heard)\" is not in the final text of \(id) as whole words")
+      }
+      for range in ranges {
+        if let other = owners.first(where: { NSIntersectionRange($0.range, range).length > 0 }) {
+          throw CorrectionError("\"\(change.heard)\" overlaps \"\(other.heard)\"")
+        }
+        owners.append((range, change.heard))
+        matches.append((range, change.meant))
+      }
     }
-    id = history.id
+
+    var corrected = ""
+    var position = 0
+    for match in matches.sorted(by: { $0.range.location < $1.range.location }) {
+      corrected += text.substring(
+        with: NSRange(location: position, length: match.range.location - position))
+      corrected += match.meant
+      position = NSMaxRange(match.range)
+    }
+    corrected += text.substring(from: position)
+
+    self.id = id
     ts = timestamp(date, timeZone: timeZone)
     self.corrected = corrected
     self.changes = changes
@@ -116,17 +162,17 @@ package struct CorrectionRecord: Codable, Equatable, Sendable {
 package func correct(
   id: String,
   input: String,
-  source: String,
+  source: CorrectionSource,
   historyPath: String,
   correctionsPath: String,
   platform: Platform = .current,
   date: Date = Date()
 ) throws {
   let changes = try Change.parse(input)
-  guard let history = try History(path: historyPath).record(id: id) else {
+  guard let final = try History(path: historyPath).finalText(id: id) else {
     throw CorrectionError("no history record has the id \(id) in \(historyPath)")
   }
   let record = try CorrectionRecord(
-    correcting: history, changes: changes, source: source, platform: platform, date: date)
+    id: id, final: final, changes: changes, source: source, platform: platform, date: date)
   try appendPrivately(record.jsonLine(), to: correctionsPath)
 }
