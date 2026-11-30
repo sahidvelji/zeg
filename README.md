@@ -118,9 +118,9 @@ version = "latest"
 postinstall = '''
 mkdir -p ~/.hammerspoon/Spoons
 ln -sfn "$MISE_TOOL_INSTALL_PATH/Zeg.spoon" ~/.hammerspoon/Spoons/Zeg.spoon
-pgrep -xq Hammerspoon && hs -c 'hs.reload()' >/dev/null 2>&1 || true
 mkdir -p ~/.claude/skills
 ln -sfn "$MISE_TOOL_INSTALL_PATH/skills/zeg-review" ~/.claude/skills/zeg-review
+pgrep -xq Hammerspoon && hs -c 'hs.reload()' >/dev/null 2>&1 || true
 '''
 ```
 
@@ -130,7 +130,7 @@ If `mise use` already added zeg, delete its line under `[tools]`
 and run `mise install --force packslip:github.com/sahidvelji/zeg` once,
 since mise runs the command only when it installs a version.
 
-The third line reloads Hammerspoon's config so it loads the new Spoon,
+The last line reloads Hammerspoon's config so it loads the new Spoon,
 which needs the `hs` command
 (`hs.ipc.cliInstall()` in Hammerspoon's console)
 and `require("hs.ipc")` in `init.lua`;
@@ -139,7 +139,7 @@ rather than have `hs` offer to start it.
 A reload stops a dictation in progress, so upgrade between dictations,
 and leave `auto_update` off for zeg,
 since an update in the background could land mid-dictation.
-The last two lines link the review skill into Claude Code
+The two lines before it link the review skill into Claude Code
 (see [Reviewing dictations](#reviewing-dictations)).
 When building zeg yourself, link `Zeg.spoon` and `skills/zeg-review`
 from your checkout instead.
@@ -366,17 +366,18 @@ It records the answers with `zeg correct --source review`,
 marks the rest as right once you agree,
 and proposes replacement rules for repeated mistakes,
 adding them only when you approve and then running `zeg check`.
-It needs `jq`, which macOS includes.
+It needs `jq`, which macOS includes,
+and uses [ripgrep](https://github.com/BurntSushi/ripgrep) when installed
+to search your repositories, or `grep` otherwise.
 
-Link it into `~/.claude/skills` with the `postinstall` line
+Link it into `~/.claude/skills` with the `postinstall` lines
 under [Hammerspoon](#hammerspoon), then ask Claude Code
 to review your zeg dictations, or run `/zeg-review`,
-optionally with a batch size such as `/zeg-review 20`;
-the default is 40.
+optionally with a batch size such as `/zeg-review 10`;
+the default is 20.
 Claude Code sends what Claude reads to its model, as with any file;
 the skill tells Claude to send dictations nowhere else
 and to quote only the phrases it asks about.
-Reviewing Wispr Flow history is planned.
 
 ## Building
 
