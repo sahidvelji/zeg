@@ -28,7 +28,8 @@ package func unchangedText(of input: String, json: Bool = false) -> String {
   return text.trimmingCharacters(in: .whitespacesAndNewlines)
 }
 
-/// Applies `rules` to `input`, appends a history record, and returns the text.
+/// Applies `rules` to `input`, cleans the result up with `cleanup` if given,
+/// appends a history record, and returns the text.
 ///
 /// When `json` is true, `input` is what `zeg listen --json` printed,
 /// and anything else throws ``InvalidTranscript``.
@@ -37,6 +38,7 @@ package func finish(
   input: String,
   json: Bool = false,
   rules: RuleSet,
+  cleanup: Cleanup? = nil,
   historyPath: String,
   app: String? = nil,
   durationSeconds: Double? = nil,
@@ -54,17 +56,20 @@ package func finish(
     text = transcript?.text ?? input
   }
   return finish(
-    text: text, transcript: transcript, rules: rules, historyPath: historyPath, app: app,
-    durationSeconds: durationSeconds, platform: platform, date: date)
+    text: text, transcript: transcript, rules: rules, cleanup: cleanup, historyPath: historyPath,
+    app: app, durationSeconds: durationSeconds, platform: platform, date: date)
 }
 
-/// Applies `rules` to `text`, appends a history record that keeps what `transcript` says
+/// Applies `rules` to `text`, cleans the result up with `cleanup` if given,
+/// appends a history record that keeps what `transcript` says
 /// about how the text was heard, and returns the text.
-/// A history file that can't be written is a warning, so the text is still returned.
+/// A failed cleanup or a history file that can't be written is a warning,
+/// so text is still returned: the rules' output if the cleanup failed.
 package func finish(
   text: String,
   transcript: Transcript?,
   rules: RuleSet,
+  cleanup: Cleanup? = nil,
   historyPath: String,
   app: String? = nil,
   durationSeconds: Double? = nil,
@@ -75,7 +80,7 @@ package func finish(
   guard !raw.isEmpty else { return FinishResult(output: nil, warnings: []) }
 
   let app = app?.trimmingCharacters(in: .whitespacesAndNewlines)
-  let record = HistoryRecord(
+  var record = HistoryRecord(
     raw: raw,
     transcript: transcript,
     rules: rules,
@@ -85,11 +90,20 @@ package func finish(
     platform: platform,
     date: date
   )
+  var warnings: [String] = []
+  switch cleanup?.run(on: record.final) {
+  case .cleaned(let text):
+    record.cleaned = text
+  case .failed(let reason):
+    warnings.append("\(reason), so the text was not cleaned up")
+    record.warnings = warnings
+  case nil:
+    break
+  }
   do {
     try History(path: historyPath).append(record)
   } catch {
-    return FinishResult(
-      output: record.final, warnings: ["\(error); the text was not saved to history"])
+    warnings.append("\(error); the text was not saved to history")
   }
-  return FinishResult(output: record.final, warnings: [])
+  return FinishResult(output: record.cleaned ?? record.final, warnings: warnings)
 }

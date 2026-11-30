@@ -47,6 +47,9 @@ Early development.
   the locale and microphones used,
   and whether voice processing was on throughout,
   and `zeg finish` keeps them in history.
+  With `--cleanup` on `zeg finish` or `zeg listen --finish`,
+  a command such as Claude Code then fixes the text's mistakes
+  (see [Cleanup](#cleanup)).
 - `zeg check`: loads the config and rule files the way `zeg finish` does,
   printing nothing if they load,
   or the first mistake and exit status 1 if not.
@@ -141,9 +144,16 @@ Then load it in `~/.hammerspoon/init.lua` and bind the hotkeys:
 hs.loadSpoon("Zeg")
 spoon.Zeg:bindHotkeys({
   toggle = { { "ctrl", "shift" }, "d" },
+  cleanup = { { "ctrl", "shift" }, "c" },
   pasteAgain = { { "ctrl", "shift" }, "v" },
 })
 ```
+
+`cleanup` starts a dictation like `toggle`,
+but has zeg clean up the text before pasting it
+(see [Cleanup](#cleanup)).
+Either hotkey stops a dictation;
+the one that started it decides whether it is cleaned up.
 
 `pasteAgain` pastes the last dictation again into the focused window,
 for when the first paste went to the wrong place.
@@ -275,6 +285,57 @@ Saying "Thanks for the help. Sign off" then gives
 "Thanks for the help. Cheers," and "The team" on two lines.
 Write `\\` for a backslash and `\$` for a dollar sign;
 any other backslash is an error, like any other mistake in a rule file.
+
+## Cleanup
+
+`zeg finish --cleanup` and `zeg listen --finish --cleanup`,
+which the Spoon's `cleanup` hotkey runs,
+send the text, after the replacement rules,
+to a command that fixes misheard words, punctuation and grammar,
+and print what it prints instead.
+The command is `cleanup_command` in the config,
+which by default runs Claude Code with its Haiku model:
+
+```toml
+cleanup_command = ["claude", "-p", "--model", "haiku"]
+```
+
+zeg writes a prompt to the command's stdin:
+instructions to correct the text while keeping its meaning and wording
+and to print only the corrected text,
+followed by the text between `<dictation>` tags,
+marked as text to correct rather than instructions to follow.
+Any command that reads a prompt on stdin
+and prints the answer on stdout works,
+such as one running a local model.
+
+With a cloud model like the default,
+**the text leaves your Mac**:
+it goes to the model's provider like any other prompt.
+Dictate anything you wouldn't send there with the `toggle` hotkey.
+Cleanup is meant for messages and documents, not prompts:
+a model may act on dictated instructions instead of correcting them,
+and a prompt for another model doesn't need the tidying.
+
+If the command can't be found or started,
+exits with an error, prints nothing,
+or takes longer than 15 seconds,
+zeg prints the text as the rules left it, so the dictation isn't lost,
+and warns on stderr;
+the Spoon shows the warning and pastes that text.
+The history record keeps the rules' output as `final`
+and the command's as `cleaned`,
+or, when the cleanup failed, says why in `warnings`
+(see [History](#history)).
+zeg saves the record once the command has finished, before printing.
+
+The first element of `cleanup_command` is looked up on `PATH`.
+The Spoon runs zeg with your login shell's `PATH`,
+since Hammerspoon's own leaves out directories
+such as `/opt/homebrew/bin`.
+A full path also works, as in `["/opt/homebrew/bin/claude", "-p"]`;
+like the other paths in the config,
+it may start with `~/` or be relative to the config file's directory.
 
 ## History
 

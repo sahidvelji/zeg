@@ -70,7 +70,7 @@ private func write(_ contents: String, to path: String) throws {
         path: "/c/config.toml",
         reason: """
           unknown key "replacement"; expected locale, replacements, history, voice_processing, \
-          microphones
+          microphones, cleanup_command
           """
       )
     ) {
@@ -90,6 +90,10 @@ private func write(_ contents: String, to path: String) throws {
     ("microphones = \"Mic\"", "microphones must be an array of strings"),
     ("microphones = [1]", "microphones must be an array of strings"),
     ("microphones = [\"\"]", "microphones must not contain an empty name"),
+    ("cleanup_command = \"claude\"", "cleanup_command must be an array of strings"),
+    ("cleanup_command = [1]", "cleanup_command must be an array of strings"),
+    ("cleanup_command = []", "cleanup_command must start with the command to run"),
+    ("cleanup_command = [\"\", \"-p\"]", "cleanup_command must start with the command to run"),
   ])
   func explainsValuesOfTheWrongType(text: String, reason: String) {
     #expect(throws: ConfigError(path: "/c/config.toml", reason: reason)) {
@@ -110,6 +114,23 @@ private func write(_ contents: String, to path: String) throws {
       #"microphones = ["Made-up USB Microphone", "MacBook Air Microphone"]"#,
       path: "/c/config.toml", environment: ["HOME": "/h"])
     #expect(config.microphones == ["Made-up USB Microphone", "MacBook Air Microphone"])
+  }
+
+  @Test func readsTheCleanupCommand() throws {
+    #expect(
+      Config.defaults(environment: ["HOME": "/h"]).cleanupCommand
+        == ["claude", "-p", "--model", "haiku"])
+    let named = try Config.parse(
+      #"cleanup_command = ["made-up-model", "--quiet"]"#,
+      path: "/c/config.toml", environment: ["HOME": "/h"])
+    #expect(named.cleanupCommand == ["made-up-model", "--quiet"])
+  }
+
+  @Test func resolvesACleanupCommandPathButNotItsArguments() throws {
+    let config = try Config.parse(
+      #"cleanup_command = ["~/bin/clean", "./notes.txt"]"#,
+      path: "/c/config.toml", environment: ["HOME": "/h"])
+    #expect(config.cleanupCommand == ["/h/bin/clean", "./notes.txt"])
   }
 
   @Test func rejectsInvalidTOML() {

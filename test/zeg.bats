@@ -180,6 +180,65 @@ EOF
   newest_record_matches '.segments.speechtranscriber == [{end: 1.2, start: 0, words: [{confidence: 0.9, end: 1.2, start: 0, text: "I use dynamo db."}]}]'
 }
 
+# Writes an executable script at the path given, running the shell code given,
+# and points the config's cleanup_command at it, or at the name given third.
+use_cleanup_command() {
+  local path="$1" body="$2" command="${3:-$1}"
+  mkdir -p "$(dirname "$path")"
+  printf '#!/bin/sh\n%s\n' "$body" >"$path"
+  chmod +x "$path"
+  printf 'cleanup_command = ["%s"]\n' "$command" >>config.toml
+}
+
+@test "zeg finish --cleanup prints and records what the cleanup command printed" {
+  # Prints the dictation's line, capitalized, only if the prompt wraps it in tags.
+  use_cleanup_command ./clean "sed -n '/^<dictation>$/{n;s/^i use/I use/p;}'"
+  run --separate-stderr "$zeg" finish --config config.toml --cleanup <<<'i use dynamo db daily'
+  [ "$status" -eq 0 ]
+  [ "$output" = "I use DynamoDB daily" ]
+  [ -z "$stderr" ]
+  newest_record_matches '.final == "i use DynamoDB daily" and .cleaned == "I use DynamoDB daily"'
+}
+
+@test "zeg finish --cleanup finds the cleanup command on PATH" {
+  use_cleanup_command bin/made-up-clean 'cat >/dev/null; echo Cleaned.' made-up-clean
+  PATH="$PWD/bin:$PATH" run "$zeg" finish --config config.toml --cleanup <<<'A made-up line.'
+  [ "$status" -eq 0 ]
+  [ "$output" = "Cleaned." ]
+}
+
+@test "zeg finish --cleanup prints the rules' output when the cleanup command fails" {
+  use_cleanup_command ./clean 'cat >/dev/null; exit 3'
+  run --separate-stderr "$zeg" finish --config config.toml --cleanup <<<'I use dynamo db daily.'
+  [ "$status" -eq 0 ]
+  [ "$output" = "I use DynamoDB daily." ]
+  [[ "$stderr" == "warning: the cleanup command exited with status 3, so the text was not cleaned up" ]]
+  newest_record_matches '(has("cleaned") | not) and (.warnings[0] | test("status 3"))'
+}
+
+@test "zeg finish --cleanup prints the rules' output when the cleanup command prints nothing" {
+  use_cleanup_command ./clean 'cat >/dev/null'
+  run --separate-stderr "$zeg" finish --config config.toml --cleanup <<<'I use dynamo db daily.'
+  [ "$status" -eq 0 ]
+  [ "$output" = "I use DynamoDB daily." ]
+  [[ "$stderr" == *"the cleanup command printed nothing"* ]]
+  newest_record_matches '(has("cleaned") | not) and (.warnings | length) == 1'
+}
+
+@test "zeg finish --cleanup prints the rules' output when the cleanup command is missing" {
+  printf 'cleanup_command = ["made-up-missing-command"]\n' >>config.toml
+  run --separate-stderr "$zeg" finish --config config.toml --cleanup <<<'I use dynamo db daily.'
+  [ "$status" -eq 0 ]
+  [ "$output" = "I use DynamoDB daily." ]
+  [[ "$stderr" == *"can't find the cleanup command made-up-missing-command on PATH"* ]]
+}
+
+@test "zeg listen rejects --cleanup without --finish" {
+  run --separate-stderr "$zeg" listen --cleanup
+  [ "$status" -eq 64 ]
+  [[ "$stderr" == *"--cleanup needs --finish"* ]]
+}
+
 @test "zeg check prints nothing when the config and rules load" {
   run --separate-stderr "$zeg" check --config config.toml
   [ "$status" -eq 0 ]

@@ -184,7 +184,24 @@ local function stopRecording()
   escape:disable()
 end
 
-local function start()
+-- The login shell's PATH, looked up once, so zeg finds a cleanup command
+-- such as claude that is installed where Hammerspoon's PATH doesn't reach.
+local shellPath = nil
+local function loginPath()
+  if shellPath == nil then
+    -- hs.execute wraps the command in double quotes for /bin/sh, so escape
+    -- the $ for the login shell to expand, and keep only the last line,
+    -- after any escape codes.
+    local output, ok = hs.execute([[echo PATH=\$PATH]], true)
+    if ok then
+      shellPath = output:match("PATH=(/[^\r\n]*)%s*$")
+    end
+  end
+  return shellPath
+end
+
+-- Starts a dictation; with cleanup, zeg cleans up the text before printing it.
+local function start(cleanup)
   local path = binary()
   if path == nil then
     hs.alert.show("zeg: can't find the zeg binary; set spoon.Zeg.binary", 5)
@@ -221,6 +238,9 @@ local function start()
     end
     if exitCode ~= 0 then
       showError(stderr, "listen failed with status " .. exitCode)
+    elseif cleanup and trim(stderr or "") ~= "" then
+      -- Such as a cleanup that failed, so the text is pasted uncleaned.
+      showError(stderr, "")
     end
     -- On a mistake in a rule file, zeg still prints the text unchanged,
     -- so paste whatever it printed.
@@ -229,12 +249,15 @@ local function start()
     end
   end, {
     "-c",
-    'exec "$0" listen --finish --app "$3" --ready-file "$2" > "$1"',
+    'exec "$0" listen --finish' .. (cleanup and " --cleanup" or "") .. ' --app "$3" --ready-file "$2" > "$1"',
     path,
     output,
     readyPath,
     app,
   })
+  local environment = task:environment()
+  environment.PATH = loginPath() or environment.PATH
+  task:setEnvironment(environment)
   if not task:start() then
     state = "idle"
     task = nil
@@ -256,13 +279,10 @@ escape = hs.hotkey.new({}, "escape", function()
   end
 end)
 
---- Zeg:toggle()
---- Method
---- Starts a dictation, or stops the current one and pastes its text.
---- Does nothing while the previous dictation is being stopped.
-function obj:toggle()
+-- Starts a dictation, or stops the current one, however it was started.
+local function press(cleanup)
   if state == "idle" then
-    start()
+    start(cleanup)
   elseif state == "recording" then
     -- One SIGINT makes zeg listen finish the dictation and print it;
     -- a second would lose the text, so later presses are ignored.
@@ -271,6 +291,23 @@ function obj:toggle()
     stopRecording()
     task:interrupt()
   end
+end
+
+--- Zeg:toggle()
+--- Method
+--- Starts a dictation, or stops the current one and pastes its text.
+--- Does nothing while the previous dictation is being stopped.
+function obj:toggle()
+  press(false)
+  return self
+end
+
+--- Zeg:cleanup()
+--- Method
+--- Starts a dictation whose text zeg cleans up with its cleanup_command
+--- before it is pasted, or stops the current one like `toggle`.
+function obj:cleanup()
+  press(true)
   return self
 end
 
@@ -293,6 +330,7 @@ end
 --- Parameters:
 ---  * mapping - A table with these keys, each optional:
 ---    * `toggle`: starts and stops a dictation
+---    * `cleanup`: starts a dictation that is cleaned up before pasting, or stops one
 ---    * `pasteAgain`: pastes the last dictation again
 ---
 ---    For example, `{ toggle = { { "ctrl", "shift" }, "d" }, pasteAgain = { { "ctrl", "shift" }, "v" } }`.
@@ -300,6 +338,9 @@ function obj:bindHotkeys(mapping)
   hs.spoons.bindHotkeysToSpec({
     toggle = function()
       self:toggle()
+    end,
+    cleanup = function()
+      self:cleanup()
     end,
     pasteAgain = function()
       self:pasteAgain()

@@ -45,8 +45,20 @@
       "minProperties": 1
     },
     "final": {
-      "description": "The text after replacement rules: what zeg finish printed, for the caller to paste.",
+      "description": "The text after replacement rules: what zeg finish printed, for the caller to paste, unless it was cleaned up.",
       "type": "string"
+    },
+    "cleaned": {
+      "description": "What the cleanup command made of final, which zeg finish --cleanup printed instead. Present only when the cleanup succeeded.",
+      "type": "string"
+    },
+    "warnings": {
+      "description": "Problems that changed what zeg finish printed, such as a cleanup that failed, so final was printed instead of a cleaned text. Present only when there were any.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1
     },
     "app": {
       "description": "The bundle id of the app the text was for, when known.",
