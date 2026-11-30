@@ -1,5 +1,24 @@
 import Foundation
 
+/// What the accuracy report reads of a history record.
+package struct DictationText: Decodable, Equatable, Sendable {
+  package var id: String
+  package var primary: String
+  package var outputs: [String: String]
+  package var final: String
+  package var locale: String?
+  package var microphones: [String]?
+
+  package init(_ record: HistoryRecord) {
+    id = record.id
+    primary = record.primary
+    outputs = record.outputs
+    final = record.final
+    locale = record.locale
+    microphones = record.microphones
+  }
+}
+
 /// How one engine did on the reviewed dictations with one locale and microphone,
 /// scored against their corrections.
 package struct AccuracyRow: Equatable, Sendable {
@@ -16,7 +35,8 @@ package struct AccuracyRow: Equatable, Sendable {
   /// Corrected phrases: changes in their corrections that change words,
   /// not only punctuation or case.
   package var phrases = 0
-  /// Corrected phrases the engine got right.
+  /// Corrected phrases the engine got right: its words have the meant words
+  /// at least as often as the corrected text, and the heard words no more often.
   package var phrasesRight = 0
 
   package init(
@@ -35,19 +55,22 @@ package struct AccuracyRow: Equatable, Sendable {
 
   /// The suffix marking the row for the final text, after replacement rules.
   package static let rulesSuffix = "+rules"
+
+  /// Whether this is the row for the final text, which corrections fix,
+  /// so it gets no phrase right by construction.
+  package var isRules: Bool { engine.hasSuffix(Self.rulesSuffix) }
 }
 
 /// Scores each engine's raw text, and the final text, of every reviewed dictation
 /// against its correction, grouped by locale, microphone and engine and sorted by them.
 ///
 /// Every correction must belong to the history record it is paired with.
-package func accuracy(of reviewed: [(HistoryRecord, CorrectionRecord)]) -> [AccuracyRow] {
+package func accuracy(of reviewed: [(DictationText, CorrectionRecord)]) -> [AccuracyRow] {
   var rows: [[String]: AccuracyRow] = [:]
   for (history, correction) in reviewed {
     let locale = history.locale ?? "unknown"
-    let microphone =
-      history.microphones.flatMap { $0.isEmpty ? nil : $0 }?
-      .joined(separator: " + ") ?? "unknown"
+    let microphones = (history.microphones ?? []).joined(separator: " + ")
+    let microphone = microphones.isEmpty ? "unknown" : microphones
     let reference = words(correction.corrected)
     let phrases = correction.changes.filter { words($0.heard) != words($0.meant) }
     let texts =
@@ -61,33 +84,36 @@ package func accuracy(of reviewed: [(HistoryRecord, CorrectionRecord)]) -> [Accu
       row.words += reference.count
       row.wordErrors += editDistance(heard, reference)
       row.phrases += phrases.count
-      row.phrasesRight += phrases.filter { gotRight($0, heard: heard) }.count
+      row.phrasesRight +=
+        phrases.filter { change in
+          let meant = words(change.meant)
+          let wrong = words(change.heard)
+          return count(meant, in: heard) >= count(meant, in: reference)
+            && count(wrong, in: heard) <= count(wrong, in: reference)
+        }.count
       rows[key] = row
     }
   }
   return rows.sorted { $0.key.lexicographicallyPrecedes($1.key) }.map(\.value)
 }
 
-/// Whether `heard`, an engine's words, has the change's meant words in a row,
-/// or, when the change deletes text, lacks its heard words.
-private func gotRight(_ change: Change, heard: [String]) -> Bool {
-  let meant = words(change.meant)
-  return meant.isEmpty ? !contains(heard, words(change.heard)) : contains(heard, meant)
-}
-
-/// Whether `words` has `phrase` as consecutive words.
-private func contains(_ words: [String], _ phrase: [String]) -> Bool {
-  guard phrase.count <= words.count else { return false }
-  return (0...(words.count - phrase.count)).contains {
+/// How often `phrase` occurs as consecutive words in `words`, overlaps included;
+/// never for an empty phrase.
+private func count(_ phrase: [String], in words: [String]) -> Int {
+  guard !phrase.isEmpty, phrase.count <= words.count else { return 0 }
+  return (0...(words.count - phrase.count)).count {
     words[$0..<($0 + phrase.count)].elementsEqual(phrase)
   }
 }
 
 /// The words of `text`, split on whitespace, lowercased and trimmed of punctuation,
-/// so engines are compared on words alone.
+/// with curly apostrophes made straight, so engines are compared on words alone.
 package func words(_ text: String) -> [String] {
   text.split(whereSeparator: \.isWhitespace)
-    .map { $0.lowercased().trimmingCharacters(in: .punctuationCharacters) }
+    .map {
+      $0.lowercased().replacing("\u{2019}", with: "'")
+        .trimmingCharacters(in: .punctuationCharacters)
+    }
     .filter { !$0.isEmpty }
 }
 
@@ -113,7 +139,7 @@ package func editDistance(_ source: [String], _ target: [String]) -> Int {
 /// Corrections of records no longer in history are left out.
 package func accuracy(historyPath: String, correctionsPath: String) throws -> [AccuracyRow] {
   let corrections = try latestCorrections(path: correctionsPath)
-  let history = try History(path: historyPath).records(ids: Set(corrections.keys))
+  let history = try History(path: historyPath).texts(ids: Set(corrections.keys))
   return accuracy(
     of: history.values.compactMap { record in corrections[record.id].map { (record, $0) } })
 }
@@ -122,7 +148,7 @@ package func accuracy(historyPath: String, correctionsPath: String) throws -> [A
 /// or says there is nothing to report when there are no rows.
 package func accuracyTable(_ rows: [AccuracyRow]) -> String {
   guard !rows.isEmpty else { return "No reviewed dictations." }
-  let header = ["locale", "microphone", "engine", "dictations", "words", "WER", "phrases", "right"]
+  let header = ["locale", "microphone", "engine", "dictations", "words", "WER", "right"]
   let cells =
     [header]
     + rows.map { row in
@@ -130,7 +156,7 @@ package func accuracyTable(_ rows: [AccuracyRow]) -> String {
         row.locale, row.microphone, row.engine, String(row.dictations), String(row.words),
         row.words == 0
           ? "-" : String(format: "%.1f%%", 100 * Double(row.wordErrors) / Double(row.words)),
-        String(row.phrases), String(row.phrasesRight),
+        row.isRules ? "-" : "\(row.phrasesRight)/\(row.phrases)",
       ]
     }
   let widths = header.indices.map { column in cells.map { $0[column].count }.max() ?? 0 }

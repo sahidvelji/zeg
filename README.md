@@ -51,6 +51,9 @@ Early development.
 - `zeg correct <id>`: records what a dictation in history should have said,
   reading `heard<TAB>meant` changes from stdin
   (see [Corrections](#corrections)).
+- `zeg accuracy`: reports how accurate each engine was
+  on the corrected dictations
+  (see [Accuracy](#accuracy)).
 - `zeg check`: loads the config and rule files the way `zeg finish` does,
   printing nothing if they load,
   or the first mistake and exit status 1 if not.
@@ -352,20 +355,22 @@ Like history, the file is created readable by you alone.
 `zeg accuracy` scores each engine against the corrections,
 taking the latest corrected text of each reviewed dictation as the answer key:
 
-<!-- rumdl-disable MD013 -->
 ```text
-locale  microphone   engine                   dictations  words   WER  phrases  right
-en-CA   Made-up Mic  speechtranscriber                12    180  6.1%        9      0
-en-CA   Made-up Mic  speechtranscriber+rules          12    180  5.0%        9      0
+locale  microphone   engine                   dictations  words   WER  right
+en-CA   Made-up Mic  speechtranscriber                12    180  6.1%    0/9
+en-CA   Made-up Mic  speechtranscriber+rules          12    180  5.0%      -
 ```
-<!-- rumdl-enable MD013 -->
 
 There is a row for each locale, microphone and engine,
-so engines are compared on the same dictations.
+so engines are compared on the same dictations;
+a dictation with no locale or microphone recorded is grouped under `unknown`.
 Each engine gets a row for its raw text,
 and the primary engine a `+rules` row for the final text,
 which shows how much the replacement rules help.
-Words are split on whitespace, lowercased and trimmed of punctuation.
+The answer key is the primary engine's final text plus the reviewer's fixes,
+so it favours the primary engine wherever nobody corrected it.
+Words are split on whitespace, lowercased, trimmed of punctuation,
+and have curly apostrophes made straight.
 
 - **dictations**: reviewed dictations with text from the engine.
 - **words**: words in their corrected text.
@@ -374,13 +379,15 @@ Words are split on whitespace, lowercased and trimmed of punctuation.
   to turn the engine's text into the corrected text, over **words**.
   It can exceed 100%.
   The `+rules` row's WER is the share of words the corrections changed.
-- **phrases**: the corrections' changes that change words,
+- **right**: the corrected phrases the engine got right, out of all of them.
+  A corrected phrase is a change `[heard, meant]` that changes words,
   not only punctuation or case.
-- **right**: the phrases the engine got right:
-  its text has the meant words in a row,
-  or, for a change that deletes text, lacks the heard words.
-  Corrections fix the final text, so the `+rules` row rarely gets one right;
-  another engine's right phrases are ones the primary engine missed.
+  The engine got it right when its text has the meant words in a row
+  at least as often as the corrected text does,
+  and the heard words no more often.
+  The `+rules` row shows `-`, since corrections fix the final text.
+  On the primary engine's raw row, the right phrases are ones the rules broke;
+  another engine's are ones the primary engine missed.
 
 ## Building
 

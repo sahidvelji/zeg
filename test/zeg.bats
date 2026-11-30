@@ -257,9 +257,9 @@ EOF
   [ "$status" -eq 0 ]
   [ "$output" = "$(
     cat <<'EOF'
-locale   microphone  engine                   dictations  words    WER  phrases  right
-unknown  unknown     speechtranscriber                 1      9  44.4%        1      0
-unknown  unknown     speechtranscriber+rules           1      9  22.2%        1      0
+locale   microphone  engine                   dictations  words    WER  right
+unknown  unknown     speechtranscriber                 1      9  44.4%    0/1
+unknown  unknown     speechtranscriber+rules           1      9  22.2%      -
 EOF
   )" ]
 }
@@ -274,10 +274,10 @@ EOF
   [ "$status" -eq 0 ]
   [ "$output" = "$(
     cat <<'EOF'
-locale  microphone   engine                   dictations  words    WER  phrases  right
-en-CA   Made-up Mic  shadow                            1      4   0.0%        1      1
-en-CA   Made-up Mic  speechtranscriber                 1      4  50.0%        1      0
-en-CA   Made-up Mic  speechtranscriber+rules           1      4  50.0%        1      0
+locale  microphone   engine                   dictations  words    WER  right
+en-CA   Made-up Mic  shadow                            1      4   0.0%    1/1
+en-CA   Made-up Mic  speechtranscriber                 1      4  50.0%    0/1
+en-CA   Made-up Mic  speechtranscriber+rules           1      4  50.0%      -
 EOF
   )" ]
 }
@@ -290,9 +290,9 @@ EOF
   [ "$status" -eq 0 ]
   [ "$output" = "$(
     cat <<'EOF'
-locale   microphone  engine                   dictations  words   WER  phrases  right
-unknown  unknown     speechtranscriber                 1      5  0.0%        0      0
-unknown  unknown     speechtranscriber+rules           1      5  0.0%        0      0
+locale   microphone  engine                   dictations  words   WER  right
+unknown  unknown     speechtranscriber                 1      5  0.0%    0/0
+unknown  unknown     speechtranscriber+rules           1      5  0.0%      -
 EOF
   )" ]
 }

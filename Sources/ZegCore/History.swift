@@ -138,44 +138,37 @@ package struct History: Sendable {
   /// Lines before the match must be JSON objects with a string `id`,
   /// and the match must have a string `final`; the first line that doesn't is an error.
   /// Other fields aren't read, so records of any shape work, and lines after the match
-  /// aren't read at all.
+  /// aren't decoded at all.
   package func finalText(id: String) throws -> String? {
-    guard FileManager.default.fileExists(atPath: path) else { return nil }
-    let text: String
-    do {
-      text = try String(contentsOfFile: path, encoding: .utf8)
-    } catch {
-      throw ReadError(path: path, line: nil, reason: "cannot read the history file")
-    }
     struct Identified: Decodable { let id: String }
     struct Final: Decodable { let final: String }
-    let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
-    for (index, line) in lines.enumerated() where !line.isEmpty {
+    for (number, line) in try readLines(path, kind: "history") {
       let data = Data(line.utf8)
       do {
         guard try JSONDecoder().decode(Identified.self, from: data).id == id else { continue }
         return try JSONDecoder().decode(Final.self, from: data).final
       } catch {
-        throw ReadError(path: path, line: index + 1, reason: "not a history record")
+        throw ReadError(path: path, line: number, reason: "not a history record")
       }
     }
     return nil
   }
 
-  /// Returns the first record with each of `ids`, keyed by id,
+  /// Returns the texts of the first record with each of `ids`, keyed by id,
   /// leaving out ids with no record; there are none without a history file.
   ///
-  /// Every line must be a history record; the first one that isn't is an error.
-  package func records(ids: Set<String>) throws -> [String: HistoryRecord] {
+  /// Every line must be a JSON object with a string `id`, and each match must have
+  /// the fields ``DictationText`` reads; the first line that doesn't is an error.
+  /// Other fields aren't read, so records of any shape work.
+  package func texts(ids: Set<String>) throws -> [String: DictationText] {
     struct Identified: Decodable { let id: String }
-    var found: [String: HistoryRecord] = [:]
+    var found: [String: DictationText] = [:]
     for (number, line) in try readLines(path, kind: "history") {
       let data = Data(line.utf8)
       do {
-        // Decode only the id of the other records, which is all that's needed.
         let id = try JSONDecoder().decode(Identified.self, from: data).id
         guard ids.contains(id), found[id] == nil else { continue }
-        found[id] = try JSONDecoder().decode(HistoryRecord.self, from: data)
+        found[id] = try JSONDecoder().decode(DictationText.self, from: data)
       } catch {
         throw ReadError(path: path, line: number, reason: "not a history record")
       }
