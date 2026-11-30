@@ -90,11 +90,7 @@ private func expectTypes(of object: [String: Any], match schema: [String: Any]) 
       durationSeconds: full ? 4.5 : nil,
       platform: platform
     )
-    if full {
-      // A real record has one or the other, since only a failed cleanup warns.
-      record.cleaned = "I use DynamoDB daily."
-      record.warnings = ["the cleanup command printed nothing, so the text was not cleaned up"]
-    }
+    if full { record.cleaned = "I use DynamoDB daily." }
     let line = try record.jsonLine()
     return try #require(JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])
   }

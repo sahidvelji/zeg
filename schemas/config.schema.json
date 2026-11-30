@@ -58,26 +58,21 @@
       ]
     },
     "cleanup_command": {
-      "description": "The command that --cleanup writes a prompt with the text to, and its arguments; zeg prints what the command prints instead. The first element is a name looked up on PATH, or a path to the executable: absolute, starting with ~/ for the home directory, or relative to the config file's directory.",
+      "description": "The command that --cleanup writes a prompt with the text to, and its arguments; zeg prints what the command prints instead. The first element is a name looked up on PATH, or an absolute path.",
       "type": "array",
       "items": {
         "type": "string"
       },
       "minItems": 1,
-      "prefixItems": [
-        {
-          "type": "string",
-          "minLength": 1,
-          "not": {
-            "pattern": "^~[^/]"
-          }
-        }
-      ],
       "default": [
         "claude",
         "-p",
         "--model",
-        "haiku"
+        "haiku",
+        "--tools",
+        "",
+        "--strict-mcp-config",
+        "--no-session-persistence"
       ]
     }
   }

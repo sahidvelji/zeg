@@ -2,14 +2,17 @@ import Foundation
 
 /// What `zeg finish` prints, and the problem it worked around.
 package struct FinishResult: Equatable, Sendable {
-  /// The text to print, or nil when the input was empty.
+  /// The text to print, or nil when the input was empty or the cleanup was interrupted.
   package var output: String?
   /// Problems that didn't stop the dictation, for stderr.
   package var warnings: [String]
+  /// The signal that interrupted the cleanup, after which zeg saved the text and should exit.
+  package var interruption: Int32?
 
-  package init(output: String?, warnings: [String]) {
+  package init(output: String?, warnings: [String], interruption: Int32? = nil) {
     self.output = output
     self.warnings = warnings
+    self.interruption = interruption
   }
 }
 
@@ -91,12 +94,15 @@ package func finish(
     date: date
   )
   var warnings: [String] = []
+  var interruption: Int32?
   switch cleanup?.run(on: record.final) {
   case .cleaned(let text):
     record.cleaned = text
   case .failed(let reason):
     warnings.append("\(reason), so the text was not cleaned up")
-    record.warnings = warnings
+  case .interrupted(let signal):
+    warnings.append("the cleanup was interrupted, so the text was saved but not cleaned up")
+    interruption = signal
   case nil:
     break
   }
@@ -104,6 +110,9 @@ package func finish(
     try History(path: historyPath).append(record)
   } catch {
     warnings.append("\(error); the text was not saved to history")
+  }
+  guard interruption == nil else {
+    return FinishResult(output: nil, warnings: warnings, interruption: interruption)
   }
   return FinishResult(output: record.cleaned ?? record.final, warnings: warnings)
 }

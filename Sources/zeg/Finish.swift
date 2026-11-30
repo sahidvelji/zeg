@@ -22,8 +22,11 @@ struct Finish: AsyncParsableCommand {
       With --cleanup, zeg also writes the text, after the rules, to the config's \
       cleanup_command, such as a language model's CLI, and prints what it prints \
       instead, saving both to history. If the command can't start, fails, prints \
-      nothing or takes longer than 15 seconds, zeg warns on stderr and prints the \
-      text as the rules left it.
+      nothing, prints less than half or more than twice as much as it was given, \
+      or takes longer than 15 seconds, zeg warns on stderr and prints the text as \
+      the rules left it. SIGINT or SIGTERM during the cleanup kills the command; \
+      zeg then saves the text without the cleanup, prints nothing and exits with \
+      an error.
       """
   )
 
@@ -86,6 +89,7 @@ struct Finish: AsyncParsableCommand {
     for warning in result.warnings {
       printError("warning: \(warning)")
     }
+    if let signal = result.interruption { throw ExitCode(128 + signal) }
     if let output = result.output { printText(output) }
   }
 

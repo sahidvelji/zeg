@@ -246,6 +246,7 @@ struct Listen: AsyncParsableCommand {
     for warning in result.warnings {
       printError("warning: \(warning)")
     }
+    if let signal = result.interruption { throw ExitCode(128 + signal) }
     if let output = result.output { printText(output) }
   }
 
@@ -322,7 +323,8 @@ struct Listen: AsyncParsableCommand {
     )
     source.setEventHandler {
       printError("zeg: the process that started zeg exited; stopping")
-      _exit(EXIT_FAILURE)
+      // SIGTERM rather than exiting, so a cleanup in progress saves the dictation first.
+      kill(getpid(), SIGTERM)
     }
     source.resume()
     // The parent may have exited before the watch began; zeg is then reparented.

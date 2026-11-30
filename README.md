@@ -178,6 +178,10 @@ replacements = ["replacements.tsv"]  # rule files, applied in order
 history = "~/.local/share/zeg/history.jsonl"
 voice_processing = true
 microphones = []  # in order of preference; empty: the system default input
+cleanup_command = [  # see Cleanup
+  "claude", "-p", "--model", "haiku",
+  "--tools", "", "--strict-mcp-config", "--no-session-persistence",
+]
 ```
 
 Relative paths are relative to the config file's directory,
@@ -294,17 +298,22 @@ send the text, after the replacement rules,
 to a command that fixes misheard words, punctuation and grammar,
 and print what it prints instead.
 The command is `cleanup_command` in the config,
-which by default runs Claude Code with its Haiku model:
+which by default runs Claude Code with its Haiku model,
+no tools, no MCP servers from your settings, and no saved session:
 
 ```toml
-cleanup_command = ["claude", "-p", "--model", "haiku"]
+cleanup_command = [
+  "claude", "-p", "--model", "haiku",
+  "--tools", "", "--strict-mcp-config", "--no-session-persistence",
+]
 ```
 
 zeg writes a prompt to the command's stdin:
 instructions to correct the text while keeping its meaning and wording
 and to print only the corrected text,
 followed by the text between `<dictation>` tags,
-marked as text to correct rather than instructions to follow.
+marked as text to correct rather than instructions to follow,
+and a reminder to print only the corrected text.
 Any command that reads a prompt on stdin
 and prints the answer on stdout works,
 such as one running a local model.
@@ -319,23 +328,28 @@ and a prompt for another model doesn't need the tidying.
 
 If the command can't be found or started,
 exits with an error, prints nothing,
+prints less than half or more than twice as much as the text,
+as a model that answered the text would,
 or takes longer than 15 seconds,
 zeg prints the text as the rules left it, so the dictation isn't lost,
 and warns on stderr;
 the Spoon shows the warning and pastes that text.
-The history record keeps the rules' output as `final`
-and the command's as `cleaned`,
-or, when the cleanup failed, says why in `warnings`
-(see [History](#history)).
-zeg saves the record once the command has finished, before printing.
+While the command runs, the Spoon's pill stays grey.
 
-The first element of `cleanup_command` is looked up on `PATH`.
-The Spoon runs zeg with your login shell's `PATH`,
+zeg saves the history record once the command has finished, before printing,
+with the rules' output as `final`
+and, when the cleanup worked, the command's as `cleaned`
+(see [History](#history)).
+If zeg gets SIGTERM or Ctrl-C while the command runs,
+such as when Hammerspoon reloads,
+it kills the command, saves the record without `cleaned`,
+prints nothing and exits with an error.
+
+The first element of `cleanup_command` is a name looked up on `PATH`
+or an absolute path, as in `["/opt/homebrew/bin/claude", "-p"]`.
+For cleanup dictations, the Spoon runs zeg with your login shell's `PATH`,
 since Hammerspoon's own leaves out directories
 such as `/opt/homebrew/bin`.
-A full path also works, as in `["/opt/homebrew/bin/claude", "-p"]`;
-like the other paths in the config,
-it may start with `~/` or be relative to the config file's directory.
 
 ## History
 
@@ -346,6 +360,8 @@ Records are never rewritten.
 The file holds text only, never audio,
 and is created readable by you alone.
 Each record keeps the raw and final text,
+the cleaned text when the dictation was cleaned up
+(see [Cleanup](#cleanup)),
 every replacement with the rule that made it and that rule's file,
 and the zeg and macOS versions.
 With `zeg finish --json` or `zeg listen --finish`,
@@ -368,7 +384,7 @@ To copy an older dictation, pick it from the newest down
 (this uses [fzf](https://github.com/junegunn/fzf)):
 
 ```sh
-tail -r ~/.local/share/zeg/history.jsonl | jq -r .final | fzf | pbcopy
+tail -r ~/.local/share/zeg/history.jsonl | jq -r '.cleaned // .final' | fzf | pbcopy
 ```
 
 ## Building

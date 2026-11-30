@@ -19,8 +19,6 @@ package struct HistoryRecord: Codable, Equatable, Sendable {
   package var final: String
   /// What the cleanup command made of `final`: what was pasted instead, when cleaned up.
   package var cleaned: String?
-  /// Problems that changed what was pasted, such as a failed cleanup, when there were any.
-  package var warnings: [String]?
   /// The bundle id of the app the text was for, if known.
   package var app: String?
   /// How long the recording lasted, if known.
@@ -45,8 +43,8 @@ package struct HistoryRecord: Codable, Equatable, Sendable {
 
   /// The record's JSON field names, which schemas/history-record.schema.json describes.
   package enum CodingKeys: String, CodingKey, CaseIterable {
-    case id, ts, primary, outputs, final, cleaned, warnings, app, replacements, locale
-    case microphones, segments
+    case id, ts, primary, outputs, final, cleaned, app, replacements, locale, microphones
+    case segments
     case voiceProcessing = "voice_processing"
     case durationSeconds = "duration_s"
     case zegVersion = "zeg_version"

@@ -118,19 +118,11 @@ private func write(_ contents: String, to path: String) throws {
 
   @Test func readsTheCleanupCommand() throws {
     #expect(
-      Config.defaults(environment: ["HOME": "/h"]).cleanupCommand
-        == ["claude", "-p", "--model", "haiku"])
+      Config.defaults(environment: ["HOME": "/h"]).cleanupCommand.prefix(2) == ["claude", "-p"])
     let named = try Config.parse(
-      #"cleanup_command = ["made-up-model", "--quiet"]"#,
+      #"cleanup_command = ["made-up-model", "./notes.txt"]"#,
       path: "/c/config.toml", environment: ["HOME": "/h"])
-    #expect(named.cleanupCommand == ["made-up-model", "--quiet"])
-  }
-
-  @Test func resolvesACleanupCommandPathButNotItsArguments() throws {
-    let config = try Config.parse(
-      #"cleanup_command = ["~/bin/clean", "./notes.txt"]"#,
-      path: "/c/config.toml", environment: ["HOME": "/h"])
-    #expect(config.cleanupCommand == ["/h/bin/clean", "./notes.txt"])
+    #expect(named.cleanupCommand == ["made-up-model", "./notes.txt"])
   }
 
   @Test func rejectsInvalidTOML() {

@@ -27,7 +27,7 @@ package struct ConfigError: Error, Equatable, CustomStringConvertible {
 /// history = "~/.local/share/zeg/history.jsonl"
 /// voice_processing = true
 /// microphones = ["Made-up USB Microphone", "MacBook Air Microphone"]
-/// cleanup_command = ["claude", "-p", "--model", "haiku"]
+/// cleanup_command = ["made-up-model", "--quiet"]
 /// ```
 ///
 /// Relative paths are relative to the config file's directory, and `~` is the home directory.
@@ -47,8 +47,7 @@ package struct Config: Equatable, Sendable {
   /// Empty to record from the default as it is.
   package var microphones: [String]
   /// The command `--cleanup` sends the text to, with its arguments.
-  /// The first element is a name looked up on PATH, or a path to the executable,
-  /// resolved like the other paths when it contains a slash.
+  /// The first element is a name looked up on PATH, or an absolute path.
   package var cleanupCommand: [String]
 
   /// The settings a config file may contain.
@@ -56,8 +55,12 @@ package struct Config: Equatable, Sendable {
     "locale", "replacements", "history", "voice_processing", "microphones", "cleanup_command",
   ]
 
-  /// The cleanup command used when the config file doesn't set one.
-  package static let defaultCleanupCommand = ["claude", "-p", "--model", "haiku"]
+  /// The cleanup command used when the config file doesn't set one:
+  /// Claude Code with no tools, no MCP servers from the user's settings, and no saved session.
+  package static let defaultCleanupCommand = [
+    "claude", "-p", "--model", "haiku", "--tools", "", "--strict-mcp-config",
+    "--no-session-persistence",
+  ]
 
   package init(
     locale: String, replacements: [String], history: String, voiceProcessing: Bool = true,
@@ -204,12 +207,9 @@ package struct Config: Equatable, Sendable {
       "cleanup_command", typeError: "cleanup_command must be an array of strings",
       {
         let array = try table.array(forKey: "cleanup_command")
-        var command = try (0..<array.count).map { try array.string(atIndex: $0) }
+        let command = try (0..<array.count).map { try array.string(atIndex: $0) }
         guard let name = command.first, !name.isEmpty else {
           throw fail("cleanup_command must start with the command to run")
-        }
-        if name.contains("/") {
-          command[0] = try resolve(name, key: "cleanup_command")
         }
         return command
       })

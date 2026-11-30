@@ -184,21 +184,36 @@ local function stopRecording()
   escape:disable()
 end
 
--- The login shell's PATH, looked up once, so zeg finds a cleanup command
--- such as claude that is installed where Hammerspoon's PATH doesn't reach.
+-- Ends recording of a dictation zeg will clean up: the pill stays,
+-- grey, until zeg prints the text.
+local function showCleaning()
+  escape:disable()
+  if pillTimer ~= nil then
+    pillTimer:stop()
+    pillTimer = nil
+  end
+  if pill ~= nil then
+    pill[2].fillColor = { white = 0.6 }
+    pill[3].textSize = 12
+    pill[3].text = "cleaning"
+  end
+end
+
+-- The login shell's PATH, looked up once (false if that failed),
+-- so zeg finds a cleanup command such as claude
+-- that is installed where Hammerspoon's PATH doesn't reach.
 local shellPath = nil
 local function loginPath()
   if shellPath == nil then
-    -- hs.execute wraps the command in double quotes for /bin/sh, so escape
-    -- the $ for the login shell to expand, and keep only the last line,
-    -- after any escape codes.
-    local output, ok = hs.execute([[echo PATH=\$PATH]], true)
-    if ok then
-      shellPath = output:match("PATH=(/[^\r\n]*)%s*$")
-    end
+    -- Keep only the last line, after any escape codes the shell prints.
+    local output, ok = hs.execute("printenv PATH", true)
+    shellPath = ok and output:match("(/[^\r\n]*)%s*$") or false
   end
-  return shellPath
+  return shellPath or nil
 end
+
+-- Whether the current dictation is cleaned up before pasting.
+local cleaning = false
 
 -- Starts a dictation; with cleanup, zeg cleans up the text before printing it.
 local function start(cleanup)
@@ -211,6 +226,7 @@ local function start(cleanup)
   local frontmost = hs.application.frontmostApplication()
   local app = (frontmost and frontmost:bundleID()) or ""
   cancelled = false
+  cleaning = cleanup
   state = "recording"
   -- hs.task reads a pipe only once the task exits, and a long dictation
   -- can outgrow the pipe and block zeg listen, while a streaming
@@ -238,9 +254,18 @@ local function start(cleanup)
     end
     if exitCode ~= 0 then
       showError(stderr, "listen failed with status " .. exitCode)
-    elseif cleanup and trim(stderr or "") ~= "" then
-      -- Such as a cleanup that failed, so the text is pasted uncleaned.
-      showError(stderr, "")
+    else
+      -- Such as a cleanup that failed, so the text is pasted uncleaned;
+      -- other stderr, such as the cleanup command's own, is left out.
+      local warnings = {}
+      for line in (stderr or ""):gmatch("[^\n]+") do
+        if line:find("^warning: ") then
+          table.insert(warnings, line)
+        end
+      end
+      if #warnings > 0 then
+        hs.alert.show("zeg: " .. table.concat(warnings, "\n"), 5)
+      end
     end
     -- On a mistake in a rule file, zeg still prints the text unchanged,
     -- so paste whatever it printed.
@@ -255,9 +280,11 @@ local function start(cleanup)
     readyPath,
     app,
   })
-  local environment = task:environment()
-  environment.PATH = loginPath() or environment.PATH
-  task:setEnvironment(environment)
+  if cleanup and loginPath() then
+    local environment = task:environment()
+    environment.PATH = loginPath()
+    task:setEnvironment(environment)
+  end
   if not task:start() then
     state = "idle"
     task = nil
@@ -288,7 +315,11 @@ local function press(cleanup)
     -- a second would lose the text, so later presses are ignored.
     -- zeg exits by itself if finishing hangs, so the Spoon never stays stuck.
     state = "stopping"
-    stopRecording()
+    if cleaning then
+      showCleaning()
+    else
+      stopRecording()
+    end
     task:interrupt()
   end
 end
