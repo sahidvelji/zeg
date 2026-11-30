@@ -132,10 +132,14 @@ package struct History: Sendable {
     try appendPrivately(record.jsonLine(), to: path)
   }
 
-  /// Returns the first record with `id`, or nil if there is none or no history file.
+  /// Returns the final text of the first record with `id`,
+  /// or nil if there is none or no history file.
   ///
-  /// Every line must be a history record; the first one that isn't is an error.
-  package func record(id: String) throws -> HistoryRecord? {
+  /// Lines before the match must be JSON objects with a string `id`,
+  /// and the match must have a string `final`; the first line that doesn't is an error.
+  /// Other fields aren't read, so records of any shape work, and lines after the match
+  /// aren't read at all.
+  package func finalText(id: String) throws -> String? {
     guard FileManager.default.fileExists(atPath: path) else { return nil }
     let text: String
     do {
@@ -144,13 +148,13 @@ package struct History: Sendable {
       throw HistoryReadError(path: path, line: nil, reason: "cannot read the history file")
     }
     struct Identified: Decodable { let id: String }
+    struct Final: Decodable { let final: String }
     let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
     for (index, line) in lines.enumerated() where !line.isEmpty {
       let data = Data(line.utf8)
       do {
-        // Decode only the id of the other records, which is all that's needed.
         guard try JSONDecoder().decode(Identified.self, from: data).id == id else { continue }
-        return try JSONDecoder().decode(HistoryRecord.self, from: data)
+        return try JSONDecoder().decode(Final.self, from: data).final
       } catch {
         throw HistoryReadError(path: path, line: index + 1, reason: "not a history record")
       }

@@ -216,6 +216,15 @@ EOF
   [ ! -e corrections.jsonl ]
 }
 
+@test "zeg correct fails on a broken history line before the record, naming the line" {
+  echo 'not json' >history.jsonl
+  id="$(dictate 'A made-up line.')"
+  run --separate-stderr "$zeg" correct --config config.toml "$id" </dev/null
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"history.jsonl:1: not a history record"* ]]
+  [ ! -e corrections.jsonl ]
+}
+
 @test "zeg correct fails on text not in the final text" {
   id="$(dictate 'A made-up line.')"
   run --separate-stderr "$zeg" correct --config config.toml "$id" <<<$'made-Up\tmade-up'
