@@ -259,3 +259,10 @@ If it reports a mistake, fix the line it names and run it again.
 Delete the batch file and report:
 entries reviewed, entries corrected, rules added or changed,
 and how many unreviewed entries remain.
+
+Then run `zeg accuracy` and show its table as printed.
+In one sentence, point out what it says:
+WER is the share of words each engine got wrong against the corrected text,
+the `+rules` row shows how much the rules lowered it,
+and `right` counts the corrected phrases an engine heard correctly,
+which on another engine's row are ones the primary engine missed.
