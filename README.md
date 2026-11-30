@@ -170,12 +170,16 @@ Before recording, `zeg listen` makes the first one that is connected
 the system default input,
 since voice processing records from the default;
 it stays the default afterwards.
-So a USB microphone is used when it's plugged in
-and the built-in one otherwise,
-and a device that isn't listed, such as Bluetooth headphones, never is,
+So a dictation starts on a USB microphone when it's plugged in
+and on the built-in one otherwise,
+never on a device that isn't listed, such as Bluetooth headphones,
 unless none of the listed ones is connected:
 then zeg warns and records from the default input,
 and the Spoon's pill shows the microphone it is using.
+The check happens only as recording starts:
+if the default input changes during a dictation,
+such as when headphones connect, zeg follows it without a warning,
+and the history record lists every microphone used.
 
 A mistake in the config or a rule file,
 such as an unknown key, a value of the wrong type or a line without a tab,
