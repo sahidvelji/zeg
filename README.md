@@ -118,6 +118,8 @@ version = "latest"
 postinstall = '''
 mkdir -p ~/.hammerspoon/Spoons
 ln -sfn "$MISE_TOOL_INSTALL_PATH/Zeg.spoon" ~/.hammerspoon/Spoons/Zeg.spoon
+mkdir -p ~/.claude/skills
+ln -sfn "$MISE_TOOL_INSTALL_PATH/skills/zeg-review" ~/.claude/skills/zeg-review
 pgrep -xq Hammerspoon && hs -c 'hs.reload()' >/dev/null 2>&1 || true
 '''
 ```
@@ -137,7 +139,10 @@ rather than have `hs` offer to start it.
 A reload stops a dictation in progress, so upgrade between dictations,
 and leave `auto_update` off for zeg,
 since an update in the background could land mid-dictation.
-When building zeg yourself, link `Zeg.spoon` from your checkout instead.
+The two lines before it link the review skill into Claude Code
+(see [Reviewing dictations](#reviewing-dictations)).
+When building zeg yourself, link `Zeg.spoon` and `skills/zeg-review`
+from your checkout instead.
 
 Then load it in `~/.hammerspoon/init.lua` and bind the hotkeys:
 
@@ -343,9 +348,36 @@ printf 'far gate\tFargate\n' | zeg correct 0190b5d2-0000-7000-8000-000000000000
 ```
 
 Empty input records that the dictation was right.
-The review skill writes corrections with `--source review`;
+The review skill writes corrections with `--source review`
+(see [Reviewing dictations](#reviewing-dictations));
 by hand, the source is `manual`.
 Like history, the file is created readable by you alone.
+
+## Reviewing dictations
+
+Each release carries `zeg-review`,
+a [Claude Code](https://claude.com/claude-code) skill
+that reviews the dictations no correction covers yet, oldest first.
+It looks for low-confidence words, the engine's alternative transcriptions,
+words missing from the dictionary and your rule files,
+and words that sound like terms from your repositories,
+then asks what you meant, one question per distinct phrase.
+It records the answers with `zeg correct --source review`,
+marks the rest as right once you agree,
+and proposes replacement rules for repeated mistakes,
+adding them only when you approve and then running `zeg check`.
+It needs `jq`, which macOS includes,
+and uses [ripgrep](https://github.com/BurntSushi/ripgrep) when installed
+to search your repositories, or `grep` otherwise.
+
+Link it into `~/.claude/skills` with the `postinstall` lines
+under [Hammerspoon](#hammerspoon), then ask Claude Code
+to review your zeg dictations, or run `/zeg-review`,
+optionally with a batch size such as `/zeg-review 10`;
+the default is 20.
+Claude Code sends what Claude reads to its model, as with any file;
+the skill tells Claude to send dictations nowhere else
+and to quote only the phrases it asks about.
 
 ## Building
 

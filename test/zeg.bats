@@ -241,6 +241,25 @@ EOF
   [ ! -e corrections.jsonl ]
 }
 
+@test "review digest lists unreviewed entries with unsure words from the final text" {
+  reviewed="$(dictate 'A made-up line.')"
+  "$zeg" correct --config config.toml "$reviewed" </dev/null
+  # "dynamo" is unsure too, but a rule rewrote it, so the digest leaves it out.
+  "$zeg" finish --json --config config.toml >/dev/null <<'EOF'
+{"engine":"speechtranscriber","locale":"en-CA","microphones":["Made-up Mic"],"voice_processing":true,"segments":[{"alternatives":["Deploy Fargate, to dynamo db."],"words":[{"confidence":0.9,"text":"Deploy"},{"confidence":0.3,"text":" far gate,"},{"confidence":0.9,"text":" to"},{"confidence":0.2,"text":" dynamo"},{"confidence":0.9,"text":" db."}]}],"text":"Deploy far gate, to dynamo db."}
+EOF
+  dictate 'Another made-up line.' >/dev/null
+  run --separate-stderr jq --compact-output --null-input --rawfile corrections corrections.jsonl \
+    --argjson limit 1 --argjson threshold 0.5 \
+    --from-file "$BATS_TEST_DIRNAME/../skills/zeg-review/digest.jq" history.jsonl
+  [ "$status" -eq 0 ]
+  [ "${#lines[@]}" -eq 1 ]
+  jq --exit-status '.final == "Deploy far gate, to DynamoDB."
+    and .low == [{word: "far gate", confidence: 0.3}]
+    and .alternatives == ["Deploy Fargate, to dynamo db."]
+    and .replacements[0].rule == "dynamo db"' <<<"$output"
+}
+
 @test "zeg check prints nothing when the config and rules load" {
   run --separate-stderr "$zeg" check --config config.toml
   [ "$status" -eq 0 ]
