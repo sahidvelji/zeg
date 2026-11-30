@@ -24,7 +24,8 @@ private func write(_ contents: String, to path: String) throws {
         == Config(
           locale: "en-CA",
           replacements: [home + "/.config/zeg/replacements.tsv"],
-          history: home + "/.local/share/zeg/history.jsonl"
+          history: home + "/.local/share/zeg/history.jsonl",
+          corrections: home + "/.local/share/zeg/corrections.jsonl"
         )
     )
   }
@@ -52,6 +53,7 @@ private func write(_ contents: String, to path: String) throws {
       """
       replacements = ["general.tsv", "~/private/extra.tsv", "/etc/zeg.tsv"]
       history = "~/notes/history.jsonl"
+      corrections = "notes/corrections.jsonl"
       """,
       path: "/configs/zeg/config.toml",
       environment: ["HOME": "/home/me"]
@@ -62,6 +64,7 @@ private func write(_ contents: String, to path: String) throws {
       ]
     )
     #expect(config.history == "/home/me/notes/history.jsonl")
+    #expect(config.corrections == "/configs/zeg/notes/corrections.jsonl")
   }
 
   @Test func rejectsUnknownKeys() {
@@ -69,8 +72,8 @@ private func write(_ contents: String, to path: String) throws {
       throws: ConfigError(
         path: "/c/config.toml",
         reason: """
-          unknown key "replacement"; expected locale, replacements, history, voice_processing, \
-          microphones
+          unknown key "replacement"; expected locale, replacements, history, corrections, \
+          voice_processing, microphones
           """
       )
     ) {
@@ -82,6 +85,8 @@ private func write(_ contents: String, to path: String) throws {
     ("locale = 5", "locale must be a string"),
     ("locale = {a = 1}", "locale must be a string"),
     ("history.x = \"a\"", "history must be a string"),
+    ("corrections = 1", "corrections must be a string"),
+    ("corrections = \"notes/\"", "corrections must be a file, not a directory"),
     ("replacements = \"one.tsv\"", "replacements must be an array of strings"),
     ("replacements = [1]", "replacements must be an array of strings"),
     ("[replacements]\na = 1", "replacements must be an array of strings"),
@@ -157,7 +162,8 @@ private func write(_ contents: String, to path: String) throws {
     let config = Config(
       locale: "en-CA",
       replacements: [home + "/general.tsv", home + "/missing.tsv", home + "/extra.tsv"],
-      history: home + "/history.jsonl"
+      history: home + "/history.jsonl",
+      corrections: home + "/corrections.jsonl"
     )
     #expect(try config.loadRules().apply(to: "a far gate").text == "a Fargate")
   }

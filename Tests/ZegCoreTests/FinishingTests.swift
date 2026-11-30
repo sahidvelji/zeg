@@ -12,7 +12,8 @@ import ZegCore
     let config = Config(
       locale: "en-CA",
       replacements: [directory + "/rules.tsv"],
-      history: directory + "/history.jsonl"
+      history: directory + "/history.jsonl",
+      corrections: directory + "/corrections.jsonl"
     )
     return (config, directory + "/history.jsonl")
   }

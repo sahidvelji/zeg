@@ -166,6 +166,7 @@ Every setting is optional; these are the defaults:
 locale = "en-CA"  # BCP 47 tag; an unsupported locale is an error
 replacements = ["replacements.tsv"]  # rule files, applied in order
 history = "~/.local/share/zeg/history.jsonl"
+corrections = "~/.local/share/zeg/corrections.jsonl"
 voice_processing = true
 microphones = []  # in order of preference; empty: the system default input
 ```
@@ -309,6 +310,32 @@ To copy an older dictation, pick it from the newest down
 ```sh
 tail -r ~/.local/share/zeg/history.jsonl | jq -r .final | fzf | pbcopy
 ```
+
+## Corrections
+
+The corrections file records what dictations should have said,
+one JSON object per line, keyed by the history record's `id`.
+Each record keeps the corrected text,
+the changes as `[heard, meant]` pairs,
+and what made the correction.
+History itself is never changed,
+and when a dictation has several corrections, the latest wins.
+[`schemas/correction-record.schema.json`](schemas/correction-record.schema.json)
+describes one record.
+
+`zeg correct` appends a correction,
+reading one `heard<TAB>meant` change per line from stdin.
+Each heard text must appear in the dictation's final text, with the same case,
+and every occurrence is replaced:
+
+```sh
+printf 'far gate\tFargate\n' | zeg correct 0190b5d2-0000-7000-8000-000000000000
+```
+
+Empty input records that the dictation was right.
+The review skill writes corrections with `--source review`;
+by hand, the source is `manual`.
+Like history, the file is created readable by you alone.
 
 ## Building
 

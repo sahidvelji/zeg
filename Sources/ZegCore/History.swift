@@ -67,10 +67,8 @@ package struct HistoryRecord: Codable, Equatable, Sendable {
     id: String = makeUUIDv7()
   ) {
     let result = rules.apply(to: raw)
-    let formatter = ISO8601DateFormatter()
-    formatter.timeZone = timeZone
     self.id = id
-    ts = formatter.string(from: date)
+    ts = timestamp(date, timeZone: timeZone)
     primary = transcript?.engine ?? Self.speechTranscriber
     outputs = [primary: raw]
     final = result.text
@@ -130,43 +128,99 @@ package struct History: Sendable {
   }
 
   /// Appends `record` as one line and flushes it to disk before returning.
-  ///
-  /// The directory is created private (0700) and the file private (0600),
-  /// since dictations can contain anything.
   package func append(_ record: HistoryRecord) throws {
-    let directory = (path as NSString).deletingLastPathComponent
-    try FileManager.default.createDirectory(
-      atPath: directory,
-      withIntermediateDirectories: true,
-      attributes: [.posixPermissions: 0o700]
-    )
+    try appendPrivately(record.jsonLine(), to: path)
+  }
 
-    let line = try record.jsonLine() + "\n"
+  /// Returns the first record with `id`, or nil if there is none or no history file.
+  ///
+  /// Every line must be a history record; the first one that isn't is an error.
+  package func record(id: String) throws -> HistoryRecord? {
+    guard FileManager.default.fileExists(atPath: path) else { return nil }
+    let text: String
     do {
-      let fd = try FileDescriptor.open(
-        FilePath(path), .writeOnly, options: [.append, .create, .closeOnExec],
-        permissions: .ownerReadWrite)
-      try fd.closeAfter {
-        // Keep the file private even if it was created with a looser mode.
-        fchmod(fd.rawValue, 0o600)
-        _ = try fd.writeAll(line.utf8)
-        // F_FULLFSYNC also flushes the drive's cache; fall back to fsync where unsupported.
-        guard fcntl(fd.rawValue, F_FULLFSYNC) == 0 || fsync(fd.rawValue) == 0 else {
-          throw Errno(rawValue: errno)
-        }
-      }
-    } catch let error as Errno {
-      throw HistoryError(path: path, error: error)
+      text = try String(contentsOfFile: path, encoding: .utf8)
+    } catch {
+      throw HistoryReadError(path: path, line: nil, reason: "cannot read the history file")
     }
+    struct Identified: Decodable { let id: String }
+    let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+    for (index, line) in lines.enumerated() where !line.isEmpty {
+      let data = Data(line.utf8)
+      do {
+        // Decode only the id of the other records, which is all that's needed.
+        guard try JSONDecoder().decode(Identified.self, from: data).id == id else { continue }
+        return try JSONDecoder().decode(HistoryRecord.self, from: data)
+      } catch {
+        throw HistoryReadError(path: path, line: index + 1, reason: "not a history record")
+      }
+    }
+    return nil
   }
 }
 
-/// The history file could not be written.
-package struct HistoryError: Error, Equatable, CustomStringConvertible {
+/// The history file could not be read.
+package struct HistoryReadError: Error, Equatable, CustomStringConvertible {
+  package let path: String
+  /// The line with the problem, when the problem is in one line.
+  package let line: Int?
+  package let reason: String
+
+  package init(path: String, line: Int?, reason: String) {
+    self.path = path
+    self.line = line
+    self.reason = reason
+  }
+
+  package var description: String {
+    "\(path)\(line.map { ":\($0)" } ?? ""): \(reason)"
+  }
+}
+
+/// Appends `line` and a newline to the file at `path`,
+/// flushing it to disk before returning.
+///
+/// The directory is created private (0700) and the file private (0600),
+/// since dictations can contain anything.
+package func appendPrivately(_ line: String, to path: String) throws {
+  let directory = (path as NSString).deletingLastPathComponent
+  try FileManager.default.createDirectory(
+    atPath: directory,
+    withIntermediateDirectories: true,
+    attributes: [.posixPermissions: 0o700]
+  )
+
+  do {
+    let fd = try FileDescriptor.open(
+      FilePath(path), .writeOnly, options: [.append, .create, .closeOnExec],
+      permissions: .ownerReadWrite)
+    try fd.closeAfter {
+      // Keep the file private even if it was created with a looser mode.
+      fchmod(fd.rawValue, 0o600)
+      _ = try fd.writeAll((line + "\n").utf8)
+      // F_FULLFSYNC also flushes the drive's cache; fall back to fsync where unsupported.
+      guard fcntl(fd.rawValue, F_FULLFSYNC) == 0 || fsync(fd.rawValue) == 0 else {
+        throw Errno(rawValue: errno)
+      }
+    }
+  } catch let error as Errno {
+    throw WriteError(path: path, error: error)
+  }
+}
+
+/// A file could not be written.
+package struct WriteError: Error, Equatable, CustomStringConvertible {
   package let path: String
   package let error: Errno
 
   package var description: String { "cannot write \(path): \(error)" }
+}
+
+/// Formats `date` in ISO 8601 with the UTC offset of `timeZone`, as records' ts fields are.
+package func timestamp(_ date: Date, timeZone: TimeZone = .current) -> String {
+  let formatter = ISO8601DateFormatter()
+  formatter.timeZone = timeZone
+  return formatter.string(from: date)
 }
 
 /// Returns a new UUIDv7 (RFC 9562): a millisecond timestamp followed by random bits,
