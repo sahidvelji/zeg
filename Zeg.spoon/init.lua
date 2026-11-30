@@ -52,7 +52,7 @@ end
 -- Logs zeg's exit status and all of its stderr, and shows the stderr.
 local function showListenError(exitCode, stderr)
   local details = trim(stderr or "")
-  log.ef("zeg listen exited with status %d: %s", exitCode, details)
+  log.ef("zeg listen exited with status %d%s", exitCode, details ~= "" and (": " .. details) or "")
   local message = details:gsub("^zeg: ", "")
   if message == "" then
     message = "listen failed with status " .. exitCode
@@ -150,6 +150,9 @@ end
 -- Turns the pill grey with a label, such as "transcribing", for the wait
 -- between stopping the recording and zeg listen exiting.
 local function showPillWaiting(label)
+  if pill == nil then
+    return
+  end
   if pillTimer ~= nil then
     pillTimer:stop()
     pillTimer = nil
@@ -186,7 +189,6 @@ local function paste(text, refocus)
   hs.pasteboard.setContents(text)
   -- Without Accessibility access, macOS drops the keystroke silently.
   if not hs.accessibilityState() then
-    log.w("can't paste without Accessibility access; the text is on the clipboard")
     hs.alert.show("zeg: copied; press Cmd-V, and give Hammerspoon Accessibility access to paste", 5)
     return
   end
@@ -283,11 +285,14 @@ local function start()
   escape:enable()
 end
 
--- Escape while recording or finishing: SIGTERM ends zeg listen at once,
--- losing the text, so nothing is pasted or saved.
+-- Escape while recording or finishing: SIGTERM ends zeg listen at once.
+-- Escape cancels: nothing is pasted, and while recording nothing is saved
+-- either. Once you've stopped, zeg may already have saved the dictation to
+-- history. Until the task exits, the toggle hotkey is ignored.
 escape = hs.hotkey.new({}, "escape", function()
   if state ~= "idle" then
     cancelled = true
+    state = "stopping"
     dismiss()
     task:terminate()
   end
