@@ -26,6 +26,7 @@ package struct ConfigError: Error, Equatable, CustomStringConvertible {
 /// replacements = ["replacements.tsv", "~/private/replacements.tsv"]
 /// history = "~/.local/share/zeg/history.jsonl"
 /// voice_processing = true
+/// microphones = ["Made-up USB Microphone", "MacBook Air Microphone"]
 /// ```
 ///
 /// Relative paths are relative to the config file's directory, and `~` is the home directory.
@@ -40,17 +41,25 @@ package struct Config: Equatable, Sendable {
   /// which reduces echo and noise and keeps the microphone usable while a video call
   /// processes it too, but delays the start of recording by about half a second.
   package var voiceProcessing: Bool
+  /// Input devices in order of preference, by the name System Settings shows:
+  /// `zeg listen` makes the first one available the system default before recording.
+  /// Empty to record from the default as it is.
+  package var microphones: [String]
 
   /// The settings a config file may contain.
-  package static let keys = ["locale", "replacements", "history", "voice_processing"]
+  package static let keys = [
+    "locale", "replacements", "history", "voice_processing", "microphones",
+  ]
 
   package init(
-    locale: String, replacements: [String], history: String, voiceProcessing: Bool = true
+    locale: String, replacements: [String], history: String, voiceProcessing: Bool = true,
+    microphones: [String] = []
   ) {
     self.locale = locale
     self.replacements = replacements
     self.history = history
     self.voiceProcessing = voiceProcessing
+    self.microphones = microphones
   }
 
   /// Loads the config file at `path`, or the default file if `path` is nil,
@@ -168,6 +177,19 @@ package struct Config: Equatable, Sendable {
       })
     {
       config.voiceProcessing = voiceProcessing
+    }
+    if let microphones = try setting(
+      "microphones", typeError: "microphones must be an array of strings",
+      {
+        let array = try table.array(forKey: "microphones")
+        return try (0..<array.count).map {
+          let name = try array.string(atIndex: $0)
+          guard !name.isEmpty else { throw fail("microphones must not contain an empty name") }
+          return name
+        }
+      })
+    {
+      config.microphones = microphones
     }
     return config
   }

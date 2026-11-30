@@ -174,6 +174,51 @@ final class MicrophoneCapture: @unchecked Sendable {
     return name.takeRetainedValue() as String
   }
 
+  /// Makes the input device named `name` the system default input,
+  /// so capture and voice processing record from it.
+  /// Returns false if no input device has that name or it can't be made the default.
+  static func makeDefaultInput(named name: String) -> Bool {
+    var address = AudioObjectPropertyAddress(
+      mSelector: kAudioHardwarePropertyDevices,
+      mScope: kAudioObjectPropertyScopeGlobal,
+      mElement: kAudioObjectPropertyElementMain
+    )
+    let system = AudioObjectID(kAudioObjectSystemObject)
+    var size: UInt32 = 0
+    guard AudioObjectGetPropertyDataSize(system, &address, 0, nil, &size) == noErr else {
+      return false
+    }
+    var devices = [AudioDeviceID](
+      repeating: 0, count: Int(size) / MemoryLayout<AudioDeviceID>.size)
+    guard AudioObjectGetPropertyData(system, &address, 0, nil, &size, &devices) == noErr else {
+      return false
+    }
+    guard var device = devices.first(where: { hasInput($0) && Self.name(of: $0) == name }) else {
+      return false
+    }
+    if device == currentDefaultInputDevice() { return true }
+    var defaultInput = defaultInputAddress
+    return AudioObjectSetPropertyData(
+      system, &defaultInput, 0, nil, UInt32(MemoryLayout<AudioDeviceID>.size), &device) == noErr
+  }
+
+  /// The name of the system default input, or nil if there is none.
+  static var defaultInputName: String? {
+    let device = currentDefaultInputDevice()
+    return device == kAudioObjectUnknown ? nil : name(of: device)
+  }
+
+  /// Whether the device has input streams, so it can record.
+  private static func hasInput(_ device: AudioDeviceID) -> Bool {
+    var address = AudioObjectPropertyAddress(
+      mSelector: kAudioDevicePropertyStreams,
+      mScope: kAudioObjectPropertyScopeInput,
+      mElement: kAudioObjectPropertyElementMain
+    )
+    var size: UInt32 = 0
+    return AudioObjectGetPropertyDataSize(device, &address, 0, nil, &size) == noErr && size > 0
+  }
+
   // MARK: Engine lifecycle (on `queue`)
 
   /// Builds a new, not yet started engine with a tap installed. Its buffers are ignored until

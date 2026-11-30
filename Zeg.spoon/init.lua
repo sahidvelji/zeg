@@ -62,7 +62,9 @@ end
 
 -- Shows the pill grey while zeg listen starts, then red with the time
 -- since the microphone's audio began reaching the speech engine,
--- which zeg signals by creating the file at readyPath.
+-- which zeg signals by creating the file at readyPath. The file names
+-- the microphone recording when none of the configured ones is, and the
+-- pill widens to warn with that name.
 local function showPill(readyPath)
   local screen = hs.screen.mainScreen():frame()
   local width, height = 96, 32
@@ -98,14 +100,28 @@ local function showPill(readyPath)
     if hs.fs.attributes(readyPath) == nil then
       return
     end
+    local file = io.open(readyPath, "r")
+    local microphone = file and file:read("a") or ""
+    if file then
+      file:close()
+    end
     os.remove(readyPath)
     pillTimer:stop()
+    local suffix = microphone ~= "" and ("  ⚠ " .. microphone) or ""
+    if suffix ~= "" then
+      local size = hs.drawing.getTextDrawingSize("0:00" .. suffix, { font = "Menlo", size = 15 })
+      local frame = pill:frame()
+      -- The measured width can be a few points short, and wrapped text is hidden.
+      local extra = math.max(0, size.w + 12 - pill[3].frame.w)
+      pill:frame({ x = frame.x - extra / 2, y = frame.y, w = frame.w + extra, h = frame.h })
+      pill[3].frame = { x = height - 4, y = 6, w = width - height + extra, h = height - 12 }
+    end
     local readyAt = hs.timer.secondsSinceEpoch()
     pill[2].fillColor = { red = 1, green = 0.23, blue = 0.19 }
-    pill[3].text = "0:00"
+    pill[3].text = "0:00" .. suffix
     pillTimer = hs.timer.doEvery(1, function()
       local seconds = math.floor(hs.timer.secondsSinceEpoch() - readyAt)
-      pill[3].text = string.format("%d:%02d", math.floor(seconds / 60), seconds % 60)
+      pill[3].text = string.format("%d:%02d", math.floor(seconds / 60), seconds % 60) .. suffix
     end)
   end)
 end
