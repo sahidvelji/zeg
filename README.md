@@ -93,7 +93,11 @@ start speaking when it turns red.
 If none of the configured `microphones` is connected,
 the pill also shows a warning with the microphone recording instead
 (see [Configuration](#configuration)).
-Escape cancels: nothing is pasted or saved.
+Once you stop, the dot turns grey and the pill says "transcribing"
+until zeg has finished the text, which can take a few seconds.
+Escape cancels, while recording or transcribing:
+nothing is pasted or saved.
+If zeg heard no speech, the Spoon says so instead of pasting.
 The microphone permission prompt goes to Hammerspoon,
 and pasting needs Hammerspoon to have Accessibility access;
 quit and reopen Hammerspoon after granting it.
@@ -154,6 +158,10 @@ The Spoon finds `zeg` on your login shell's `PATH`;
 set `spoon.Zeg.binary` to its full path to skip the lookup.
 If zeg reports a mistake in a rule file,
 the Spoon shows it and still pastes the unchanged text.
+Errors also go to the Hammerspoon console, tagged `Zeg`,
+with zeg's exit status and error output,
+so one missed in an alert can be read later;
+the dictated text is never logged.
 
 ## Configuration
 
