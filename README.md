@@ -96,11 +96,11 @@ Without it, the Spoon leaves the text on the clipboard and says so.
 Each release carries `Zeg.spoon` beside the `zeg` binary.
 To have mise link it into Hammerspoon's Spoons folder
 whenever it installs or upgrades zeg,
-replace zeg's entry in your global mise config,
-`~/.config/mise/config.toml`, with one that has a `postinstall` command:
-delete the line `mise use` added under `[tools]`,
-and add this table at the end of the file,
-since every key below a table header belongs to that table:
+declare zeg with a `postinstall` command in your global mise config,
+`~/.config/mise/config.toml`, instead of running `mise use`,
+and then run `mise install`.
+Put the table at the end of the file,
+since a table header claims every key below it:
 
 ```toml
 [tools."packslip:github.com/sahidvelji/zeg"]
@@ -108,21 +108,25 @@ version = "latest"
 postinstall = '''
 mkdir -p ~/.hammerspoon/Spoons
 ln -sfn "$MISE_TOOL_INSTALL_PATH/Zeg.spoon" ~/.hammerspoon/Spoons/Zeg.spoon
-hs -c 'hs.reload()' || true
+pgrep -xq Hammerspoon && hs -c 'hs.reload()' >/dev/null 2>&1 || true
 '''
 ```
 
-The link then always points at the Spoon from the zeg just installed.
-mise runs the command only when it installs a version,
-so run `mise install --force packslip:github.com/sahidvelji/zeg`
-once if zeg was already installed.
+`MISE_TOOL_INSTALL_PATH` is the version just installed,
+so the link always points at the Spoon that matches the binary.
+If `mise use` already added zeg, delete its line under `[tools]`
+and run `mise install --force packslip:github.com/sahidvelji/zeg` once,
+since mise runs the command only when it installs a version.
+
 The last line reloads Hammerspoon's config so it loads the new Spoon,
 which needs the `hs` command
 (`hs.ipc.cliInstall()` in Hammerspoon's console)
 and `require("hs.ipc")` in `init.lua`;
-without them, or with Hammerspoon not running, it does nothing,
-and reloading by hand does the same.
-A reload stops a dictation in progress, so upgrade between dictations.
+it does nothing when Hammerspoon isn't running,
+rather than have `hs` offer to start it.
+A reload stops a dictation in progress, so upgrade between dictations,
+and leave `auto_update` off for zeg,
+since an update in the background could land mid-dictation.
 When building zeg yourself, link `Zeg.spoon` from your checkout instead.
 
 Then load it in `~/.hammerspoon/init.lua` and bind the hotkeys:
