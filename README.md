@@ -108,6 +108,7 @@ version = "latest"
 postinstall = '''
 mkdir -p ~/.hammerspoon/Spoons
 ln -sfn "$MISE_TOOL_INSTALL_PATH/Zeg.spoon" ~/.hammerspoon/Spoons/Zeg.spoon
+hs -c 'hs.reload()' || true
 '''
 ```
 
@@ -115,7 +116,13 @@ The link then always points at the Spoon from the zeg just installed.
 mise runs the command only when it installs a version,
 so run `mise install --force packslip:github.com/sahidvelji/zeg`
 once if zeg was already installed.
-After an upgrade, reload Hammerspoon's config to load the new Spoon.
+The last line reloads Hammerspoon's config so it loads the new Spoon,
+which needs the `hs` command
+(`hs.ipc.cliInstall()` in Hammerspoon's console)
+and `require("hs.ipc")` in `init.lua`;
+without them, or with Hammerspoon not running, it does nothing,
+and reloading by hand does the same.
+A reload stops a dictation in progress, so upgrade between dictations.
 When building zeg yourself, link `Zeg.spoon` from your checkout instead.
 
 Then load it in `~/.hammerspoon/init.lua` and bind the hotkeys:
