@@ -11,7 +11,7 @@ git-cliff = "2.14.2"
 hk = { version = "2.14.0", workflow = "release.yml" }
 jactionlint = { version = "v2.6.0", workflow = "release.yaml" }
 pkl = "0.33.1"
-rumdl = "v0.3.7"
+rumdl = "v0.3.8"
 shellcheck = "0.11.0"
 shfmt = "3.14.1"
 stylua = "2.6.0"
