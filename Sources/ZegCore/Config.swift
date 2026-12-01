@@ -25,6 +25,7 @@ package struct ConfigError: Error, Equatable, CustomStringConvertible {
 /// locale = "en-CA"
 /// replacements = ["replacements.tsv", "~/private/replacements.tsv"]
 /// history = "~/.local/share/zeg/history.jsonl"
+/// corrections = "~/.local/share/zeg/corrections.jsonl"
 /// voice_processing = true
 /// microphones = ["Made-up USB Microphone", "MacBook Air Microphone"]
 /// ```
@@ -37,6 +38,8 @@ package struct Config: Equatable, Sendable {
   package var replacements: [String]
   /// The history file.
   package var history: String
+  /// The corrections file.
+  package var corrections: String
   /// Whether `zeg listen` cleans up the microphone signal with Apple's voice processing,
   /// which reduces echo and noise and keeps the microphone usable while a video call
   /// processes it too, but delays the start of recording by about half a second.
@@ -48,16 +51,17 @@ package struct Config: Equatable, Sendable {
 
   /// The settings a config file may contain.
   package static let keys = [
-    "locale", "replacements", "history", "voice_processing", "microphones",
+    "locale", "replacements", "history", "corrections", "voice_processing", "microphones",
   ]
 
   package init(
-    locale: String, replacements: [String], history: String, voiceProcessing: Bool = true,
-    microphones: [String] = []
+    locale: String, replacements: [String], history: String, corrections: String,
+    voiceProcessing: Bool = true, microphones: [String] = []
   ) {
     self.locale = locale
     self.replacements = replacements
     self.history = history
+    self.corrections = corrections
     self.voiceProcessing = voiceProcessing
     self.microphones = microphones
   }
@@ -158,17 +162,21 @@ package struct Config: Equatable, Sendable {
     ) {
       config.replacements = replacements
     }
-    if let history = try setting(
-      "history", typeError: "history must be a string",
-      {
-        let history = try table.string(forKey: "history")
-        guard !history.hasSuffix("/") else {
-          throw fail("history must be a file, not a directory")
+    /// Reads a setting that names a file.
+    func file(_ key: String) throws -> String? {
+      try setting(key, typeError: "\(key) must be a string") {
+        let path = try table.string(forKey: key)
+        guard !path.hasSuffix("/") else {
+          throw fail("\(key) must be a file, not a directory")
         }
-        return try resolve(history, key: "history")
-      })
-    {
+        return try resolve(path, key: key)
+      }
+    }
+    if let history = try file("history") {
       config.history = history
+    }
+    if let corrections = try file("corrections") {
+      config.corrections = corrections
     }
     if let voiceProcessing = try setting(
       "voice_processing", typeError: "voice_processing must be true or false",
@@ -215,7 +223,8 @@ package struct Config: Equatable, Sendable {
     return Config(
       locale: "en-CA",
       replacements: [paths.configDirectory + "/replacements.tsv"],
-      history: paths.dataDirectory + "/history.jsonl"
+      history: paths.dataDirectory + "/history.jsonl",
+      corrections: paths.dataDirectory + "/corrections.jsonl"
     )
   }
 

@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/sahidvelji/zeg/main/schemas/correction-record.schema.json",
+  "title": "zeg correction record",
+  "description": "One line of zeg's corrections.jsonl: what a dictation in history should have said. Records are append-only and never rewritten. Several records may refer to one history record; the latest replaces the earlier ones entirely, so it holds every change still wanted. A record with no changes says the dictation was reviewed and was right. Readers should ignore fields they don't know, since later versions of zeg may add fields. Until zeg 1.0, a release may also rename or reshape fields, and its release notes say so.",
+  "type": "object",
+  "required": [
+    "id",
+    "ts",
+    "corrected",
+    "changes",
+    "source",
+    "zeg_version"
+  ],
+  "properties": {
+    "id": {
+      "description": "The id of the history record corrected.",
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "ts": {
+      "description": "When the correction was made, in ISO 8601 with the local UTC offset.",
+      "type": "string",
+      "format": "date-time",
+      "examples": [
+        "2026-11-28T21:04:05-05:00"
+      ]
+    },
+    "corrected": {
+      "description": "The history record's final text with every change made: what should have been pasted.",
+      "type": "string"
+    },
+    "changes": {
+      "description": "The changes, each as [heard, meant]: every occurrence of heard in the final text as whole words (not touching a letter or digit at either edge), with the same case, was replaced with meant, all in one pass. No two heard texts are the same or overlap. Empty when the dictation was right.",
+      "type": "array",
+      "items": {
+        "type": "array",
+        "prefixItems": [
+          {
+            "description": "The text as it appears in the history record's final text.",
+            "type": "string",
+            "minLength": 1
+          },
+          {
+            "description": "What it should have been. Empty means the text should be deleted.",
+            "type": "string"
+          }
+        ],
+        "items": false,
+        "minItems": 2
+      },
+      "examples": [
+        [
+          [
+            "Far gate",
+            "Fargate"
+          ]
+        ]
+      ]
+    },
+    "source": {
+      "description": "What made the correction: manual for zeg correct by hand, review for the review skill.",
+      "type": "string",
+      "enum": [
+        "manual",
+        "review"
+      ]
+    },
+    "zeg_version": {
+      "description": "The version of zeg that made the record. Builds made outside the release workflow report the development version in Sources/ZegCore/Version.swift.",
+      "type": "string",
+      "examples": [
+        "0.3.0"
+      ]
+    }
+  }
+}
