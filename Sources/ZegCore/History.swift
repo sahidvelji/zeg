@@ -15,8 +15,10 @@ package struct HistoryRecord: Codable, Equatable, Sendable {
   /// The raw text from each engine, keyed by engine name,
   /// trimmed of surrounding whitespace: exactly what the rules saw.
   package var outputs: [String: String]
-  /// The text after replacement rules: what was pasted.
+  /// The text after replacement rules: what was pasted, unless it was cleaned up.
   package var final: String
+  /// What the cleanup command made of `final`: what was pasted instead, when cleaned up.
+  package var cleaned: String?
   /// The bundle id of the app the text was for, if known.
   package var app: String?
   /// How long the recording lasted, if known.
@@ -41,7 +43,7 @@ package struct HistoryRecord: Codable, Equatable, Sendable {
 
   /// The record's JSON field names, which schemas/history-record.schema.json describes.
   package enum CodingKeys: String, CodingKey, CaseIterable {
-    case id, ts, primary, outputs, final, app, replacements, locale, microphones
+    case id, ts, primary, outputs, final, cleaned, app, replacements, locale, microphones
     case segments
     case voiceProcessing = "voice_processing"
     case durationSeconds = "duration_s"

@@ -18,6 +18,15 @@ struct Finish: AsyncParsableCommand {
       also keeps the locale, microphones, whether voice processing was on \
       throughout, every word's confidence and timing, and the engine's alternative transcriptions. Input that isn't `zeg listen --json` \
       output is an error.
+
+      With --cleanup, zeg also writes the text, after the rules, to the config's \
+      cleanup_command, such as a language model's CLI, and prints what it prints \
+      instead, saving both to history. If the command can't start, fails, prints \
+      nothing, prints much less or much more than it was given, \
+      or takes longer than 15 seconds, zeg warns on stderr and prints the text as \
+      the rules left it. SIGINT or SIGTERM during the cleanup kills the command; \
+      zeg then saves the text without the cleanup, prints nothing and exits with \
+      an error.
       """
   )
 
@@ -28,6 +37,9 @@ struct Finish: AsyncParsableCommand {
 
   @Flag(help: "Read the output of `zeg listen --json` instead of plain text.")
   var json = false
+
+  @Flag(help: "Clean up the text with the config's cleanup_command.")
+  var cleanup = false
 
   @Option(help: "The bundle id of the app the text is for, saved in history unless empty.")
   var app: String?
@@ -51,8 +63,9 @@ struct Finish: AsyncParsableCommand {
     let input = String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self)
     let rules: RuleSet
     let historyPath: String
+    let config: Config
     do {
-      let config = try options.load()
+      config = try options.load()
       rules = try config.loadRules()
       historyPath =
         try history.map {
@@ -68,6 +81,7 @@ struct Finish: AsyncParsableCommand {
       input: input,
       json: json,
       rules: rules,
+      cleanup: cleanup ? Cleanup(command: config.cleanupCommand) : nil,
       historyPath: historyPath,
       app: app,
       durationSeconds: duration
@@ -75,6 +89,7 @@ struct Finish: AsyncParsableCommand {
     for warning in result.warnings {
       printError("warning: \(warning)")
     }
+    if let signal = result.interruption { throw ExitCode(128 + signal) }
     if let output = result.output { printText(output) }
   }
 

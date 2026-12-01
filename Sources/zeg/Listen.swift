@@ -26,7 +26,8 @@ struct Listen: AsyncParsableCommand {
       replacement rules, saves the dictation to history and prints the result, as \
       `zeg listen --json | zeg finish --json` does, recording how long it listened. \
       If a rule file has a mistake, zeg prints the text unchanged, saves nothing, \
-      and exits with an error.
+      and exits with an error. With --cleanup too, zeg cleans up the result with the \
+      config's cleanup_command, as `zeg finish --cleanup` does.
 
       With the microphones setting, zeg first makes the first of those devices that \
       is available the system default input; if none is, zeg warns and records from \
@@ -59,6 +60,9 @@ struct Listen: AsyncParsableCommand {
   @Flag(help: "Apply the replacement rules, save to history and print the result.")
   var finish = false
 
+  @Flag(help: "With --finish, clean up the text with the config's cleanup_command.")
+  var cleanup = false
+
   @Option(help: "With --finish, the bundle id of the app the text is for, saved in history.")
   var app: String?
 
@@ -80,10 +84,15 @@ struct Listen: AsyncParsableCommand {
     if app != nil, !finish {
       throw ValidationError("--app needs --finish.")
     }
+    if cleanup, !finish {
+      throw ValidationError("--cleanup needs --finish.")
+    }
   }
 
   @MainActor
   func run() async throws {
+    // The parent-exit watch stops zeg with SIGTERM, which a launcher may have ignored.
+    signal(SIGTERM, SIG_DFL)
     // If zeg hasn't heard everything soon after SIGINT, even while still starting up,
     // it gives up rather than leave its caller waiting; cancelled once results are in.
     let stopTimeout = DispatchWorkItem {
@@ -231,6 +240,7 @@ struct Listen: AsyncParsableCommand {
       text: transcript.text,
       transcript: transcript,
       rules: rules,
+      cleanup: cleanup ? Cleanup(command: config.cleanupCommand) : nil,
       historyPath: config.history,
       app: app,
       durationSeconds: durationSeconds
@@ -238,6 +248,7 @@ struct Listen: AsyncParsableCommand {
     for warning in result.warnings {
       printError("warning: \(warning)")
     }
+    if let signal = result.interruption { throw ExitCode(128 + signal) }
     if let output = result.output { printText(output) }
   }
 
@@ -314,7 +325,8 @@ struct Listen: AsyncParsableCommand {
     )
     source.setEventHandler {
       printError("zeg: the process that started zeg exited; stopping")
-      _exit(EXIT_FAILURE)
+      // SIGTERM rather than exiting, so a cleanup in progress saves the dictation first.
+      kill(getpid(), SIGTERM)
     }
     source.resume()
     // The parent may have exited before the watch began; zeg is then reparented.

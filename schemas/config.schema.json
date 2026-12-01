@@ -56,6 +56,24 @@
           "MacBook Air Microphone"
         ]
       ]
+    },
+    "cleanup_command": {
+      "description": "The command that --cleanup writes a prompt with the text to, and its arguments; zeg prints what the command prints instead. The first element is a name looked up on PATH, or an absolute path.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1,
+      "default": [
+        "claude",
+        "-p",
+        "--model",
+        "haiku",
+        "--tools",
+        "",
+        "--strict-mcp-config",
+        "--no-session-persistence"
+      ]
     }
   }
 }

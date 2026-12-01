@@ -2,14 +2,17 @@ import Foundation
 
 /// What `zeg finish` prints, and the problem it worked around.
 package struct FinishResult: Equatable, Sendable {
-  /// The text to print, or nil when the input was empty.
+  /// The text to print, or nil when the input was empty or the cleanup was interrupted.
   package var output: String?
   /// Problems that didn't stop the dictation, for stderr.
   package var warnings: [String]
+  /// The signal that interrupted the cleanup, after which zeg saved the text and should exit.
+  package var interruption: Int32?
 
-  package init(output: String?, warnings: [String]) {
+  package init(output: String?, warnings: [String], interruption: Int32? = nil) {
     self.output = output
     self.warnings = warnings
+    self.interruption = interruption
   }
 }
 
@@ -28,7 +31,8 @@ package func unchangedText(of input: String, json: Bool = false) -> String {
   return text.trimmingCharacters(in: .whitespacesAndNewlines)
 }
 
-/// Applies `rules` to `input`, appends a history record, and returns the text.
+/// Applies `rules` to `input`, cleans the result up with `cleanup` if given,
+/// appends a history record, and returns the text.
 ///
 /// When `json` is true, `input` is what `zeg listen --json` printed,
 /// and anything else throws ``InvalidTranscript``.
@@ -37,6 +41,7 @@ package func finish(
   input: String,
   json: Bool = false,
   rules: RuleSet,
+  cleanup: Cleanup? = nil,
   historyPath: String,
   app: String? = nil,
   durationSeconds: Double? = nil,
@@ -54,17 +59,20 @@ package func finish(
     text = transcript?.text ?? input
   }
   return finish(
-    text: text, transcript: transcript, rules: rules, historyPath: historyPath, app: app,
-    durationSeconds: durationSeconds, platform: platform, date: date)
+    text: text, transcript: transcript, rules: rules, cleanup: cleanup, historyPath: historyPath,
+    app: app, durationSeconds: durationSeconds, platform: platform, date: date)
 }
 
-/// Applies `rules` to `text`, appends a history record that keeps what `transcript` says
+/// Applies `rules` to `text`, cleans the result up with `cleanup` if given,
+/// appends a history record that keeps what `transcript` says
 /// about how the text was heard, and returns the text.
-/// A history file that can't be written is a warning, so the text is still returned.
+/// A failed cleanup or a history file that can't be written is a warning,
+/// so text is still returned: the rules' output if the cleanup failed.
 package func finish(
   text: String,
   transcript: Transcript?,
   rules: RuleSet,
+  cleanup: Cleanup? = nil,
   historyPath: String,
   app: String? = nil,
   durationSeconds: Double? = nil,
@@ -75,7 +83,7 @@ package func finish(
   guard !raw.isEmpty else { return FinishResult(output: nil, warnings: []) }
 
   let app = app?.trimmingCharacters(in: .whitespacesAndNewlines)
-  let record = HistoryRecord(
+  var record = HistoryRecord(
     raw: raw,
     transcript: transcript,
     rules: rules,
@@ -85,11 +93,26 @@ package func finish(
     platform: platform,
     date: date
   )
+  var warnings: [String] = []
+  var interruption: Int32?
+  switch cleanup?.run(on: record.final) {
+  case .cleaned(let text):
+    record.cleaned = text
+  case .failed(let reason):
+    warnings.append("\(reason), so the text was not cleaned up")
+  case .interrupted(let signal):
+    warnings.append("the cleanup was interrupted, so the text was saved but not cleaned up")
+    interruption = signal
+  case nil:
+    break
+  }
   do {
     try History(path: historyPath).append(record)
   } catch {
-    return FinishResult(
-      output: record.final, warnings: ["\(error); the text was not saved to history"])
+    warnings.append("\(error); the text was not saved to history")
   }
-  return FinishResult(output: record.final, warnings: [])
+  guard interruption == nil else {
+    return FinishResult(output: nil, warnings: warnings, interruption: interruption)
+  }
+  return FinishResult(output: record.cleaned ?? record.final, warnings: warnings)
 }

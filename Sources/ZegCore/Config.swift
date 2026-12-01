@@ -27,6 +27,7 @@ package struct ConfigError: Error, Equatable, CustomStringConvertible {
 /// history = "~/.local/share/zeg/history.jsonl"
 /// voice_processing = true
 /// microphones = ["Made-up USB Microphone", "MacBook Air Microphone"]
+/// cleanup_command = ["made-up-model", "--quiet"]
 /// ```
 ///
 /// Relative paths are relative to the config file's directory, and `~` is the home directory.
@@ -45,21 +46,32 @@ package struct Config: Equatable, Sendable {
   /// `zeg listen` makes the first one available the system default before recording.
   /// Empty to record from the default as it is.
   package var microphones: [String]
+  /// The command `--cleanup` sends the text to, with its arguments.
+  /// The first element is a name looked up on PATH, or an absolute path.
+  package var cleanupCommand: [String]
 
   /// The settings a config file may contain.
   package static let keys = [
-    "locale", "replacements", "history", "voice_processing", "microphones",
+    "locale", "replacements", "history", "voice_processing", "microphones", "cleanup_command",
+  ]
+
+  /// The cleanup command used when the config file doesn't set one:
+  /// Claude Code with no tools, no MCP servers from the user's settings, and no saved session.
+  package static let defaultCleanupCommand = [
+    "claude", "-p", "--model", "haiku", "--tools", "", "--strict-mcp-config",
+    "--no-session-persistence",
   ]
 
   package init(
     locale: String, replacements: [String], history: String, voiceProcessing: Bool = true,
-    microphones: [String] = []
+    microphones: [String] = [], cleanupCommand: [String] = defaultCleanupCommand
   ) {
     self.locale = locale
     self.replacements = replacements
     self.history = history
     self.voiceProcessing = voiceProcessing
     self.microphones = microphones
+    self.cleanupCommand = cleanupCommand
   }
 
   /// Loads the config file at `path`, or the default file if `path` is nil,
@@ -190,6 +202,26 @@ package struct Config: Equatable, Sendable {
       })
     {
       config.microphones = microphones
+    }
+    if let cleanupCommand = try setting(
+      "cleanup_command", typeError: "cleanup_command must be an array of strings",
+      {
+        let array = try table.array(forKey: "cleanup_command")
+        let command = try (0..<array.count).map { try array.string(atIndex: $0) }
+        guard let name = command.first, !name.isEmpty else {
+          throw fail("cleanup_command must start with the command to run")
+        }
+        // zeg runs the command through /usr/bin/env, which would read these as its own.
+        if name.contains("/"), !name.hasPrefix("/") {
+          throw fail("cleanup_command must start with a command name or an absolute path")
+        }
+        if name.hasPrefix("-") || name.contains("=") {
+          throw fail("cleanup_command's command must not start with - or contain =")
+        }
+        return command
+      })
+    {
+      config.cleanupCommand = cleanupCommand
     }
     return config
   }

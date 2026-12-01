@@ -67,6 +67,11 @@ private func expectTypes(of object: [String: Any], match schema: [String: Any]) 
     let property = try #require(try properties(schema("config.schema.json"))["voice_processing"])
     #expect(property["default"] as? Bool == Config.defaults(environment: [:]).voiceProcessing)
   }
+
+  @Test func givesTheDefaultCleanupCommand() throws {
+    let property = try #require(try properties(schema("config.schema.json"))["cleanup_command"])
+    #expect(property["default"] as? [String] == Config.defaults(environment: [:]).cleanupCommand)
+  }
 }
 
 @Suite struct HistoryRecordSchemaTests {
@@ -77,14 +82,16 @@ private func expectTypes(of object: [String: Any], match schema: [String: Any]) 
     ])
     var platform = testPlatform
     if !full { platform.macOSBuild = nil }
-    let line = try HistoryRecord(
+    var record = HistoryRecord(
       raw: "I use dynamo db daily.",
       transcript: full ? testTranscript : nil,
       rules: rules,
       app: full ? "com.example.editor" : nil,
       durationSeconds: full ? 4.5 : nil,
       platform: platform
-    ).jsonLine()
+    )
+    if full { record.cleaned = "I use DynamoDB daily." }
+    let line = try record.jsonLine()
     return try #require(JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])
   }
 
