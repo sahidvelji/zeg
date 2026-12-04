@@ -21,6 +21,10 @@ obj.license = "MIT - https://opensource.org/licenses/MIT"
 --- If nil, the first dictation looks up `zeg` on the login shell's PATH.
 obj.binary = nil
 
+-- Errors also go to the Hammerspoon console, since an alert is gone in seconds.
+-- Only errors: the transcript is never logged.
+local log = hs.logger.new("Zeg")
+
 -- "idle", "recording" or "stopping" (SIGINT sent, waiting for zeg listen
 -- to finish the dictation and print it).
 local state = "idle"
@@ -40,10 +44,18 @@ local function trim(s)
   return (s:gsub("^%s+", ""):gsub("%s+$", ""))
 end
 
-local function showError(stderr, fallback)
-  local message = trim(stderr or ""):gsub("^zeg: ", "")
+local function showError(message)
+  log.e(message)
+  hs.alert.show("zeg: " .. message, 5)
+end
+
+-- Logs zeg's exit status and all of its stderr, and shows the stderr.
+local function showListenError(exitCode, stderr)
+  local details = trim(stderr or "")
+  log.ef("zeg listen exited with status %d%s", exitCode, details ~= "" and (": " .. details) or "")
+  local message = details:gsub("^zeg: ", "")
   if message == "" then
-    message = fallback
+    message = "listen failed with status " .. exitCode
   end
   hs.alert.show("zeg: " .. message, 5)
 end
@@ -58,6 +70,22 @@ local function binary()
     end
   end
   return obj.binary
+end
+
+local grey = { white = 0.6 }
+
+-- Widens the pill, keeping it centred, so its text fits on one line.
+local function fitPill(text)
+  local size = hs.drawing.getTextDrawingSize(text, { font = "Menlo", size = 15 })
+  local textFrame = pill[3].frame
+  -- The measured width can be a few points short, and wrapped text is hidden.
+  local extra = math.max(0, size.w + 12 - textFrame.w)
+  if extra == 0 then
+    return
+  end
+  local frame = pill:frame()
+  pill:frame({ x = frame.x - extra / 2, y = frame.y, w = frame.w + extra, h = frame.h })
+  pill[3].frame = { x = textFrame.x, y = textFrame.y, w = textFrame.w + extra, h = textFrame.h }
 end
 
 -- Shows the pill grey while zeg listen starts, then red with the time
@@ -84,7 +112,7 @@ local function showPill(readyPath)
   }, {
     type = "circle",
     action = "fill",
-    fillColor = { white = 0.6 },
+    fillColor = grey,
     center = { x = height / 2, y = height / 2 },
     radius = 5,
   }, {
@@ -108,14 +136,7 @@ local function showPill(readyPath)
     os.remove(readyPath)
     pillTimer:stop()
     local suffix = microphone ~= "" and ("  ⚠ " .. microphone) or ""
-    if suffix ~= "" then
-      local size = hs.drawing.getTextDrawingSize("0:00" .. suffix, { font = "Menlo", size = 15 })
-      local frame = pill:frame()
-      -- The measured width can be a few points short, and wrapped text is hidden.
-      local extra = math.max(0, size.w + 12 - pill[3].frame.w)
-      pill:frame({ x = frame.x - extra / 2, y = frame.y, w = frame.w + extra, h = frame.h })
-      pill[3].frame = { x = height - 4, y = 6, w = width - height + extra, h = height - 12 }
-    end
+    fitPill("0:00" .. suffix)
     local readyAt = hs.timer.secondsSinceEpoch()
     pill[2].fillColor = { red = 1, green = 0.23, blue = 0.19 }
     pill[3].text = "0:00" .. suffix
@@ -124,6 +145,21 @@ local function showPill(readyPath)
       pill[3].text = string.format("%d:%02d", math.floor(seconds / 60), seconds % 60) .. suffix
     end)
   end)
+end
+
+-- Turns the pill grey with a label, such as "transcribing", for the wait
+-- between stopping the recording and zeg listen exiting.
+local function showPillWaiting(label)
+  if pill == nil then
+    return
+  end
+  if pillTimer ~= nil then
+    pillTimer:stop()
+    pillTimer = nil
+  end
+  pill[2].fillColor = grey
+  fitPill(label)
+  pill[3].text = label
 end
 
 local function hidePill()
@@ -178,8 +214,8 @@ local function paste(text, refocus)
   end)
 end
 
--- Ends recording: hides the pill and gives Escape back to other apps.
-local function stopRecording()
+-- Ends the dictation's feedback: hides the pill and gives Escape back to other apps.
+local function dismiss()
   hidePill()
   escape:disable()
 end
@@ -187,7 +223,7 @@ end
 local function start()
   local path = binary()
   if path == nil then
-    hs.alert.show("zeg: can't find the zeg binary; set spoon.Zeg.binary", 5)
+    showError("can't find the zeg binary; set spoon.Zeg.binary")
     return
   end
   window = hs.window.focusedWindow()
@@ -206,7 +242,7 @@ local function start()
   local output = os.tmpname()
   local readyPath = output .. ".ready"
   task = hs.task.new("/bin/sh", function(exitCode, _, stderr)
-    stopRecording()
+    dismiss()
     os.remove(readyPath)
     local file = io.open(output, "r")
     local stdout = file and file:read("a") or ""
@@ -220,12 +256,15 @@ local function start()
       return
     end
     if exitCode ~= 0 then
-      showError(stderr, "listen failed with status " .. exitCode)
+      showListenError(exitCode, stderr)
     end
     -- On a mistake in a rule file, zeg still prints the text unchanged,
     -- so paste whatever it printed.
     if stdout ~= "" then
       paste(stdout, true)
+    elseif exitCode == 0 then
+      -- Tells silence apart from a paste into the wrong window.
+      hs.alert.show("zeg: no speech captured", 2)
     end
   end, {
     "-c",
@@ -239,19 +278,22 @@ local function start()
     state = "idle"
     task = nil
     os.remove(output)
-    hs.alert.show("zeg: can't run " .. path, 5)
+    showError("can't run " .. path)
     return
   end
   showPill(readyPath)
   escape:enable()
 end
 
--- Escape while recording: SIGTERM ends zeg listen at once, losing the
--- text, so nothing is pasted or saved.
+-- Escape while recording or finishing: SIGTERM ends zeg listen at once.
+-- Escape cancels: nothing is pasted, and while recording nothing is saved
+-- either. Once you've stopped, zeg may already have saved the dictation to
+-- history. Until the task exits, the toggle hotkey is ignored.
 escape = hs.hotkey.new({}, "escape", function()
-  if state == "recording" then
+  if state ~= "idle" then
     cancelled = true
-    stopRecording()
+    state = "stopping"
+    dismiss()
     task:terminate()
   end
 end)
@@ -268,7 +310,7 @@ function obj:toggle()
     -- a second would lose the text, so later presses are ignored.
     -- zeg exits by itself if finishing hangs, so the Spoon never stays stuck.
     state = "stopping"
-    stopRecording()
+    showPillWaiting("transcribing")
     task:interrupt()
   end
   return self
