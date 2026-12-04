@@ -13,7 +13,7 @@ jactionlint = { version = "v2.7.0", workflow = "release.yaml" }
 pkl = "0.33.1"
 rumdl = "v0.3.10"
 shellcheck = "0.11.0"
-shfmt = "3.14.1"
+shfmt = "3.15.0"
 stylua = "2.6.0"
 swift = "6.4.3"
 tombi = "1.11.3"
