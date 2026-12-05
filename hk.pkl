@@ -1,6 +1,6 @@
-amends "package://github.com/jdx/hk/releases/download/v2.15.0/hk@2.15.0#/Config.pkl"
+amends "hk:/Config.pkl"
 
-import "package://github.com/jdx/hk/releases/download/v2.15.0/hk@2.15.0#/Builtins.pkl"
+import "hk:/Builtins.pkl"
 
 steps {
   // Any file
@@ -39,6 +39,7 @@ steps {
   ["biome"] = Builtins.biome
   ["rumdl"] = Builtins.rumdl
   ["pkl-format"] = Builtins.pkl_format
+  ["hk-validate"] = Builtins.hk_validate
 
   // GitHub Actions: correctness and security checks for workflows
   ["jactionlint"] = Builtins.jactionlint
