@@ -426,10 +426,8 @@ if [ "$audio" = blackhole ]; then
   hsx "hs.audiodevice.findInputByName('$blackhole'):setDefaultInputDevice()" || exit 1
   echo "Audio: say into $blackhole, the default input for the run."
 else
-  echo "Audio: say through $output (volume $volume, muted $muted) into the microphone."
-fi
-if [ "$audio" = speakers ] && { [ "$muted" = true ] || { [[ "$volume" =~ ^[0-9]+$ ]] && [ "$volume" -lt 30 ]; }; }; then
-  echo "Turning the volume up to 40 for the run."
+  # The same volume every run: loud enough for the microphone, never blaring.
+  echo "Audio: say through $output at volume 40 (yours, $volume, muted $muted, comes back after) into the microphone."
   volume_changed=true
   osa -e 'set volume output volume 40' -e 'set volume output muted false'
 fi
