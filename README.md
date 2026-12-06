@@ -371,12 +371,15 @@ so problems show up during a dictation:
   Hammerspoon lacks Accessibility access, so the text is on the clipboard only.
   Turn it on (see [Permissions](#permissions)),
   then quit and reopen Hammerspoon.
-- **A dictation pastes nothing,
-  or the Spoon says the microphone could not be started.**
+- **The Spoon says the microphone could not be started.**
   Check that Hammerspoon is on under Privacy & Security, then Microphone.
   If you clicked Don't Allow at the first prompt,
   macOS doesn't ask again; turn it on there,
   then quit and reopen Hammerspoon.
+- **The Spoon says "no speech captured".**
+  zeg heard nothing it could transcribe.
+  Wait for the dot to turn red before speaking,
+  and check the input under System Settings, then Sound.
 - **The Spoon says it can't find the zeg binary.**
   It looks zeg up on your login shell's `PATH`,
   so check that `command -v zeg` finds it in a new terminal,
@@ -389,6 +392,10 @@ so problems show up during a dictation:
   None of the configured `microphones` is connected,
   or a name doesn't match exactly;
   copy it from System Settings, under Sound, then Input.
+
+An alert disappears after a few seconds;
+open Hammerspoon's console and look for lines tagged `Zeg`
+to read an error again, with zeg's exit status.
 
 To tell zeg's problems apart from Hammerspoon's,
 run `zeg listen` in a terminal, speak, and press Ctrl-C:
