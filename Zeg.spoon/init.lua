@@ -72,7 +72,14 @@ local function binary()
   return obj.binary
 end
 
-local grey = { white = 0.6 }
+-- The pill's dot: grey while zeg starts and finishes, red while recording.
+local dotColours = { grey = { white = 0.6 }, red = { red = 1, green = 0.23, blue = 0.19 } }
+local dot = nil
+
+local function setDot(colour)
+  dot = colour
+  pill[2].fillColor = dotColours[colour]
+end
 
 -- The width the pill's text needs to stay on one line.
 local function textWidth(text)
@@ -117,7 +124,7 @@ local function showPill(readyPath)
   }, {
     type = "circle",
     action = "fill",
-    fillColor = grey,
+    fillColor = dotColours.grey,
     center = { x = height / 2, y = height / 2 },
     radius = 5,
   }, {
@@ -128,6 +135,7 @@ local function showPill(readyPath)
     textSize = 15,
     frame = { x = height - 4, y = 6, w = width - height, h = height - 12 },
   })
+  dot = "grey"
   pill:show()
   pillTimer = hs.timer.doEvery(0.05, function()
     if hs.fs.attributes(readyPath) == nil then
@@ -143,7 +151,7 @@ local function showPill(readyPath)
     local suffix = microphone ~= "" and ("  ⚠ " .. microphone) or ""
     fitPill("0:00" .. suffix)
     local readyAt = hs.timer.secondsSinceEpoch()
-    pill[2].fillColor = { red = 1, green = 0.23, blue = 0.19 }
+    setDot("red")
     pill[3].text = "0:00" .. suffix
     pillTimer = hs.timer.doEvery(1, function()
       local seconds = math.floor(hs.timer.secondsSinceEpoch() - readyAt)
@@ -162,7 +170,7 @@ local function showPillWaiting(label)
     pillTimer:stop()
     pillTimer = nil
   end
-  pill[2].fillColor = grey
+  setDot("grey")
   fitPill(label)
   pill[3].text = label
 end
@@ -339,18 +347,15 @@ end
 ---
 --- Returns:
 ---  * A table with `state` ("idle", "recording" or "stopping"),
----    `cancelled` (whether Escape cancelled the last dictation)
+---    `cancelled` (whether Escape cancelled the last dictation),
+---    `restoringClipboard` (whether a paste's clipboard restore is pending)
 ---    and, while the pill shows, `pill`: its `text`, its dot's `colour`
 ---    ("grey" or "red") and `fits` (whether the text fits on one line).
 function obj:status()
-  local status = { state = state, cancelled = cancelled }
+  local status = { state = state, cancelled = cancelled, restoringClipboard = restoreTimer ~= nil }
   if pill ~= nil then
     local text = pill[3].text
-    status.pill = {
-      text = text,
-      colour = pill[2].fillColor.red == pill[2].fillColor.green and "grey" or "red",
-      fits = textWidth(text) <= pill[3].frame.w,
-    }
+    status.pill = { text = text, colour = dot, fits = textWidth(text) <= pill[3].frame.w }
   end
   return status
 end
