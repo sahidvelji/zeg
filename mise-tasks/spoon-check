@@ -142,7 +142,7 @@ cleanup() {
     osa -e "set volume output volume $volume" -e "set volume output muted $muted"
   fi
   if [ -n "$editor_tab" ]; then
-    within 2 nvim --server "$socket" --remote-send '<C-\><C-n>:qa!<CR>' >/dev/null 2>&1
+    nvim_client --remote-send '<C-\><C-n>:qa!<CR>' >/dev/null
     ghostty_tab close "$editor_tab" >/dev/null 2>&1
   fi
   if [ -n "$previous_tab" ]; then
@@ -303,7 +303,11 @@ field() {
 }
 alert_count() { hsr 'return "@@" .. #zegAlerts'; }
 alerts_since() { hsr "return '@@' .. zegAlertsSince($1)"; }
-nvim_eval() { within 2 nvim --server "$socket" --remote-expr "$1"; }
+# Run from a terminal, a NeoVim client starts its own UI on the terminal,
+# writing the answer there and querying the terminal; --headless and no
+# terminal on stdin or stderr keep it to stdout.
+nvim_client() { within 2 nvim --headless --server "$socket" "$@" </dev/null 2>/dev/null; }
+nvim_eval() { nvim_client --remote-expr "$1"; }
 doc_text() { nvim_eval 'join(getline(1, "$"), "\n")'; }
 doc_lines() { nvim_eval 'line("$")'; }
 history_lines() { wc -l <"$history" | tr -d ' '; }
