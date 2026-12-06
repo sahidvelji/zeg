@@ -72,14 +72,26 @@ local function binary()
   return obj.binary
 end
 
-local grey = { white = 0.6 }
+-- The pill's dot: grey while zeg starts and finishes, red while recording.
+local dotColours = { grey = { white = 0.6 }, red = { red = 1, green = 0.23, blue = 0.19 } }
+local dot = nil
+
+local function setDot(colour)
+  dot = colour
+  pill[2].fillColor = dotColours[colour]
+end
+
+-- The width the pill's text needs to stay on one line.
+local function textWidth(text)
+  local size = hs.drawing.getTextDrawingSize(text, { font = "Menlo", size = 15 })
+  -- The measured width can be a few points short, and wrapped text is hidden.
+  return size.w + 12
+end
 
 -- Widens the pill, keeping it centred, so its text fits on one line.
 local function fitPill(text)
-  local size = hs.drawing.getTextDrawingSize(text, { font = "Menlo", size = 15 })
   local textFrame = pill[3].frame
-  -- The measured width can be a few points short, and wrapped text is hidden.
-  local extra = math.max(0, size.w + 12 - textFrame.w)
+  local extra = math.max(0, textWidth(text) - textFrame.w)
   if extra == 0 then
     return
   end
@@ -112,7 +124,7 @@ local function showPill(readyPath)
   }, {
     type = "circle",
     action = "fill",
-    fillColor = grey,
+    fillColor = dotColours.grey,
     center = { x = height / 2, y = height / 2 },
     radius = 5,
   }, {
@@ -123,6 +135,7 @@ local function showPill(readyPath)
     textSize = 15,
     frame = { x = height - 4, y = 6, w = width - height, h = height - 12 },
   })
+  dot = "grey"
   pill:show()
   pillTimer = hs.timer.doEvery(0.05, function()
     if hs.fs.attributes(readyPath) == nil then
@@ -138,7 +151,7 @@ local function showPill(readyPath)
     local suffix = microphone ~= "" and ("  ⚠ " .. microphone) or ""
     fitPill("0:00" .. suffix)
     local readyAt = hs.timer.secondsSinceEpoch()
-    pill[2].fillColor = { red = 1, green = 0.23, blue = 0.19 }
+    setDot("red")
     pill[3].text = "0:00" .. suffix
     pillTimer = hs.timer.doEvery(1, function()
       local seconds = math.floor(hs.timer.secondsSinceEpoch() - readyAt)
@@ -157,7 +170,7 @@ local function showPillWaiting(label)
     pillTimer:stop()
     pillTimer = nil
   end
-  pill[2].fillColor = grey
+  setDot("grey")
   fitPill(label)
   pill[3].text = label
 end
@@ -326,6 +339,25 @@ function obj:pasteAgain()
   end
   paste(lastText, false)
   return self
+end
+
+--- Zeg:status() -> table
+--- Method
+--- Describes the current dictation, for checking the Spoon from a script.
+---
+--- Returns:
+---  * A table with `state` ("idle", "recording" or "stopping"),
+---    `cancelled` (whether Escape cancelled the last dictation),
+---    `restoringClipboard` (whether a paste's clipboard restore is pending)
+---    and, while the pill shows, `pill`: its `text`, its dot's `colour`
+---    ("grey" or "red") and `fits` (whether the text fits on one line).
+function obj:status()
+  local status = { state = state, cancelled = cancelled, restoringClipboard = restoreTimer ~= nil }
+  if pill ~= nil then
+    local text = pill[3].text
+    status.pill = { text = text, colour = dot, fits = textWidth(text) <= pill[3].frame.w }
+  end
+  return status
 end
 
 --- Zeg:bindHotkeys(mapping)

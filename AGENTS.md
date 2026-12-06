@@ -28,9 +28,13 @@ configured by their `#MISE` comments.
   CI has no microphone, so check `zeg listen` changes by hand:
   run it, speak a made-up sentence, and stop it with Ctrl-C.
 - `Zeg.spoon`: the Hammerspoon Spoon, kept to running zeg and pasting.
-  Linted with selene and stylua; it has no automated tests,
-  so check changes by hand with Hammerspoon,
-  dictating a made-up sentence into a text editor.
+  Linted with selene and stylua; it has no tests in CI,
+  so check changes with `mise run spoon-check`.
+  It dictates into NeoVim in a Ghostty tab with `say`
+  and takes over the Mac for about 30 seconds;
+  its header says what it needs.
+  Add a step when the Spoon gains a behaviour,
+  reading its state through `spoon.Zeg:status()`.
 
 ## Testing
 
