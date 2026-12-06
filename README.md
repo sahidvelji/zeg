@@ -80,6 +80,8 @@ for `zsh`, `bash` or `fish`.
 
 ## Hammerspoon
 
+Install [Hammerspoon](https://www.hammerspoon.org),
+for example with `brew install --cask hammerspoon`, and open it once.
 `Zeg.spoon` runs zeg from a hotkey:
 press it to start recording, and again to stop.
 It pastes the text into the window that was focused when you started,
@@ -100,10 +102,6 @@ and while recording nothing is saved either.
 Once you've stopped,
 zeg may already have saved the dictation to history.
 If zeg heard no speech, the Spoon says so instead of pasting.
-The microphone permission prompt goes to Hammerspoon,
-and pasting needs Hammerspoon to have Accessibility access;
-quit and reopen Hammerspoon after granting it.
-Without it, the Spoon leaves the text on the clipboard and says so.
 
 Each release carries `Zeg.spoon` beside the `zeg` binary.
 To have mise link it into Hammerspoon's Spoons folder
@@ -132,7 +130,8 @@ since mise runs the command only when it installs a version.
 
 The last line reloads Hammerspoon's config so it loads the new Spoon,
 which needs the `hs` command
-(`hs.ipc.cliInstall()` in Hammerspoon's console)
+(the Homebrew cask links it;
+otherwise run `hs.ipc.cliInstall()` in Hammerspoon's console)
 and `require("hs.ipc")` in `init.lua`;
 it does nothing when Hammerspoon isn't running,
 rather than have `hs` offer to start it.
@@ -158,12 +157,30 @@ for older ones, browse the history file (see [History](#history)).
 
 The Spoon finds `zeg` on your login shell's `PATH`;
 set `spoon.Zeg.binary` to its full path to skip the lookup.
-If zeg reports a mistake in a rule file,
-the Spoon shows it and still pastes the unchanged text.
-Errors also go to the Hammerspoon console, tagged `Zeg`,
+Errors from zeg, and the Spoon's own, also go to the Hammerspoon console,
+tagged `Zeg`,
 with zeg's exit status and its error output when it has any,
 so one missed in an alert can be read later;
 the dictated text is never logged.
+
+### Permissions
+
+macOS grants the microphone to the app that starts zeg, not to zeg itself:
+Hammerspoon when you use the hotkey,
+or your terminal when you run `zeg listen` by hand.
+Set up Hammerspoon once:
+
+1. In System Settings, under Privacy & Security, then Accessibility,
+   turn on Hammerspoon, so the Spoon can press Cmd-V.
+2. Quit and reopen Hammerspoon so the access takes effect.
+3. Press the hotkey and allow the microphone when macOS asks.
+   The first dictation also downloads Apple's speech model,
+   so the pill can stay grey for a while;
+   wait for it to turn red before speaking.
+
+To change either permission later,
+use the same Privacy & Security pages, under Microphone or Accessibility.
+See [Troubleshooting](#troubleshooting) for what a missing one looks like.
 
 ## Configuration
 
@@ -218,10 +235,13 @@ and the history record lists every microphone used.
 
 A mistake in the config or a rule file,
 such as an unknown key, a value of the wrong type or a line without a tab,
-is an error that names the file:
-`zeg listen` stops before recording,
-and `zeg finish` prints the text unchanged, saves nothing,
-and exits with status 1, so the dictation can still be pasted.
+is an error that names the file.
+A mistake in the config stops `zeg listen` before recording.
+A mistake in a rule file shows up only once the dictation ends,
+in `zeg finish` or `zeg listen --finish`:
+they print the text unchanged, save nothing, and exit with status 1,
+so the dictation can still be pasted.
+`zeg finish` also stops this way on a mistake in the config.
 
 [`schemas/config.schema.json`](schemas/config.schema.json) describes the file.
 Editors and linters that read JSON Schema for TOML,
@@ -286,6 +306,32 @@ Saying "Thanks for the help. Sign off" then gives
 Write `\\` for a backslash and `\$` for a dollar sign;
 any other backslash is an error, like any other mistake in a rule file.
 
+## Using zeg with AI agents
+
+Dictated prompts can carry transcription errors,
+such as a misheard product name or the wrong homophone.
+To tell an AI coding agent so, and to have it help with rules,
+add a note like this to its user-level instructions:
+the file it reads in every project,
+rather than one checked into a repository.
+
+```markdown
+I often dictate prompts with zeg, an on-device dictation tool,
+so they may contain transcription errors,
+such as misheard words or homophones.
+Read for what I meant, and ask when a misheard word could change the task.
+When I correct a misheard term, or the same one recurs,
+suggest a replacement rule: one `heard<TAB>meant` line.
+If I agree, add it to a rule file listed under `replacements`
+in `~/.config/zeg/config.toml`
+(by default `~/.config/zeg/replacements.tsv`;
+both are under `$XDG_CONFIG_HOME/zeg/` if that is set),
+run `zeg check`, and try the rule with
+`echo 'a made-up sentence' | zeg finish --history /dev/null`.
+Phrase rules match whole words anywhere, ignoring case,
+so suggest only phrases that won't occur in ordinary speech.
+```
+
 ## History
 
 `zeg finish` and `zeg listen --finish` append one JSON object per line
@@ -319,6 +365,53 @@ To copy an older dictation, pick it from the newest down
 ```sh
 tail -r ~/.local/share/zeg/history.jsonl | jq -r .final | fzf | pbcopy
 ```
+
+## Troubleshooting
+
+zeg has no command that checks permissions or setup,
+so problems show up during a dictation:
+
+- **The Spoon says "copied; press Cmd-V,
+  and give Hammerspoon Accessibility access to paste".**
+  Hammerspoon lacks Accessibility access, so the text is on the clipboard only.
+  Turn it on (see [Permissions](#permissions)),
+  then quit and reopen Hammerspoon.
+- **The Spoon says the microphone could not be started,
+  or every dictation ends in "no speech captured".**
+  Check that Hammerspoon is on under Privacy & Security, then Microphone.
+  If you clicked Don't Allow at the first prompt,
+  macOS doesn't ask again; turn it on there,
+  then quit and reopen Hammerspoon.
+- **The Spoon sometimes says "no speech captured".**
+  zeg heard nothing it could transcribe.
+  Wait for the dot to turn red before speaking,
+  and check the input under System Settings, then Sound.
+- **The Spoon says listen didn't stop within 10 seconds,
+  so the text was lost.**
+  zeg didn't finish in time, usually because it was still starting up,
+  such as while downloading the speech model on the first dictation.
+  Wait for the dot to turn red before speaking.
+- **The Spoon says it can't find the zeg binary.**
+  It looks zeg up on your login shell's `PATH`,
+  so check that `command -v zeg` finds it in a new terminal,
+  or set `spoon.Zeg.binary` to its full path.
+- **The Spoon shows a mistake in the config or a rule file.**
+  A config mistake stops the dictation before recording, so nothing is pasted.
+  A rule-file mistake pastes the unchanged text but doesn't save it to history.
+  Fix what it names, then run `zeg check`.
+- **The pill shows a warning and a microphone name.**
+  None of the configured `microphones` is connected,
+  or a name doesn't match exactly;
+  copy it from System Settings, under Sound, then Input.
+
+An alert disappears after a few seconds;
+open Hammerspoon's console and look for lines tagged `Zeg`
+to read an error again, with zeg's exit status.
+The Accessibility and "no speech captured" alerts aren't logged.
+
+To tell zeg's problems apart from Hammerspoon's,
+run `zeg listen` in a terminal, speak, and press Ctrl-C:
+the terminal gets its own microphone prompt the first time.
 
 ## Building
 
