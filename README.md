@@ -157,7 +157,8 @@ for older ones, browse the history file (see [History](#history)).
 
 The Spoon finds `zeg` on your login shell's `PATH`;
 set `spoon.Zeg.binary` to its full path to skip the lookup.
-Errors the Spoon shows also go to the Hammerspoon console, tagged `Zeg`,
+Errors from zeg, and the Spoon's own, also go to the Hammerspoon console,
+tagged `Zeg`,
 with zeg's exit status and its error output when it has any,
 so one missed in an alert can be read later;
 the dictated text is never logged.
@@ -236,10 +237,11 @@ A mistake in the config or a rule file,
 such as an unknown key, a value of the wrong type or a line without a tab,
 is an error that names the file.
 A mistake in the config stops `zeg listen` before recording.
-`zeg finish` finds a mistake in either,
-and `zeg listen --finish` one in a rule file, once the dictation ends:
+A mistake in a rule file shows up only once the dictation ends,
+in `zeg finish` or `zeg listen --finish`:
 they print the text unchanged, save nothing, and exit with status 1,
 so the dictation can still be pasted.
+`zeg finish` also stops this way on a mistake in the config.
 
 [`schemas/config.schema.json`](schemas/config.schema.json) describes the file.
 Editors and linters that read JSON Schema for TOML,
@@ -308,24 +310,28 @@ any other backslash is an error, like any other mistake in a rule file.
 
 Dictated prompts can carry transcription errors,
 such as a misheard product name or the wrong homophone.
-To let an AI coding agent know, and to have it help with rules,
-add a note like this to the instructions file it reads in every session:
+To tell an AI coding agent so, and to have it help with rules,
+add a note like this to its user-level instructions:
+the file it reads in every project,
+rather than one checked into a repository.
 
 ```markdown
-## Dictation
-
-I often dictate prompts with zeg, so they may contain transcription errors,
+I often dictate prompts with zeg, an on-device dictation tool,
+so they may contain transcription errors,
 such as misheard words or homophones.
 Read for what I meant, and ask when a misheard word could change the task.
-When a term is misheard the same way repeatedly,
-suggest a rule for `~/.config/zeg/replacements.tsv`
-(one `heard<TAB>meant` line), and run `zeg check` after editing it.
+When I correct a misheard term, or the same one recurs,
+suggest a replacement rule: one `heard<TAB>meant` line.
+If I agree, add it to a rule file listed under `replacements`
+in `~/.config/zeg/config.toml`
+(by default `~/.config/zeg/replacements.tsv`;
+both are under `$XDG_CONFIG_HOME/zeg/` if that is set),
+run `zeg check`, and try the rule with
+`echo 'a made-up sentence' | zeg finish --history /dev/null`.
 Phrase rules match whole words anywhere, ignoring case,
 so suggest only phrases that won't occur in ordinary speech.
+Don't read zeg's history file: it holds my past dictations.
 ```
-
-Adjust the path if your config lists other rule files
-or `XDG_CONFIG_HOME` is set (see [Configuration](#configuration)).
 
 ## History
 
@@ -371,15 +377,21 @@ so problems show up during a dictation:
   Hammerspoon lacks Accessibility access, so the text is on the clipboard only.
   Turn it on (see [Permissions](#permissions)),
   then quit and reopen Hammerspoon.
-- **The Spoon says the microphone could not be started.**
+- **The Spoon says the microphone could not be started,
+  or every dictation ends in "no speech captured".**
   Check that Hammerspoon is on under Privacy & Security, then Microphone.
   If you clicked Don't Allow at the first prompt,
   macOS doesn't ask again; turn it on there,
   then quit and reopen Hammerspoon.
-- **The Spoon says "no speech captured".**
+- **The Spoon sometimes says "no speech captured".**
   zeg heard nothing it could transcribe.
   Wait for the dot to turn red before speaking,
   and check the input under System Settings, then Sound.
+- **The Spoon says listen didn't stop within 10 seconds,
+  so the text was lost.**
+  zeg didn't finish in time, usually because it was still starting up,
+  such as while downloading the speech model on the first dictation.
+  Wait for the dot to turn red before speaking.
 - **The Spoon says it can't find the zeg binary.**
   It looks zeg up on your login shell's `PATH`,
   so check that `command -v zeg` finds it in a new terminal,
@@ -396,6 +408,7 @@ so problems show up during a dictation:
 An alert disappears after a few seconds;
 open Hammerspoon's console and look for lines tagged `Zeg`
 to read an error again, with zeg's exit status.
+The Accessibility and "no speech captured" alerts aren't logged.
 
 To tell zeg's problems apart from Hammerspoon's,
 run `zeg listen` in a terminal, speak, and press Ctrl-C:
