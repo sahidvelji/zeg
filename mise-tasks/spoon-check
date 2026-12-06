@@ -3,22 +3,30 @@
 #MISE depends=["build"]
 #USAGE flag "--only <steps>" help="Run only these steps, separated by commas"
 #USAGE flag "--list" help="List the steps and exit"
+#USAGE flag "--audio <audio>" help="Where say speaks: into BlackHole 2ch, the default when it is installed, or through the speakers into the microphone" {
+#USAGE   choices "blackhole" "speakers"
+#USAGE }
 set -o nounset -o pipefail
 
 # Loads the working tree's Zeg.spoon into Hammerspoon in place of the
 # installed one, runs the freshly built zeg with a throwaway config and
 # history, and dictates made-up sentences into NeoVim in a new tab of the
 # front Ghostty window, reading the pastes back through NeoVim's socket.
-# `say` speaks the sentences, so voice processing is off (it would cancel
-# the Mac's own speaker output), and System Events presses Escape, which
-# reaches the Spoon's real hotkey. Everything is put back on exit.
+# `say` speaks the sentences into the BlackHole 2ch virtual device, made
+# the default input for the run, or with --audio speakers (the default
+# without BlackHole) through the speakers into the real microphone.
+# Voice processing is off either way: zeg hears nothing from BlackHole
+# with it on, and it would cancel the Mac's own speaker output.
+# System Events presses Escape, which reaches the Spoon's real hotkey.
+# Everything is put back on exit.
 # A run takes about 30 seconds and the keyboard focus; every wait has a
 # time limit, and the whole run stops after two minutes.
 #
 # Needs: Hammerspoon running with hs.ipc and the hs command; the installed
 # Spoon linked at ~/.hammerspoon/Spoons/Zeg.spoon; Accessibility for the
 # terminal (to press Escape) and permission to control Ghostty; nvim;
-# a quiet room and audible speakers, not headphones.
+# BlackHole 2ch (brew install --cask blackhole-2ch), or for --audio
+# speakers a quiet room and audible speakers, not headphones.
 # If the run is killed before it cleans up, link the installed Spoon it
 # printed back to ~/.hammerspoon/Spoons/Zeg.spoon and reload Hammerspoon.
 
@@ -200,6 +208,8 @@ volume_settings="$(osa -e 'set s to get volume settings' \
   -e 'return (output volume of s as text) & " " & (output muted of s as text)')"
 read -r volume muted <<<"$volume_settings"
 volume_changed=false
+# The default input's UID, to put back after recording from BlackHole.
+previous_input=""
 spoon_swapped=false
 spoon_loaded=false
 time_limit=""
@@ -236,6 +246,10 @@ cleanup() {
       echo "Installed Spoon restored, but reload Hammerspoon yourself: it still runs the working tree's." >&2
     fi
   fi
+  if [ -n "$previous_input" ]; then
+    hsx "hs.audiodevice.findDeviceByUID('$previous_input'):setDefaultInputDevice()" ||
+      echo "Set the default input back yourself: it is still BlackHole 2ch." >&2
+  fi
   if [ "$volume_changed" = true ]; then
     osa -e "set volume output volume $volume" -e "set volume output muted $muted"
   fi
@@ -263,6 +277,16 @@ time_limit=$!
 disown "$time_limit"
 
 # --- Setup -----------------------------------------------------------------
+blackhole="BlackHole 2ch"
+has_blackhole="$(hsv "hs.audiodevice.findInputByName('$blackhole') ~= nil")" || exit 1
+audio="${usage_audio:-}"
+if [ -z "$audio" ]; then
+  if [ "$has_blackhole" = true ]; then audio=blackhole; else audio=speakers; fi
+fi
+if [ "$audio" = blackhole ] && [ "$has_blackhole" != true ]; then
+  echo "$blackhole isn't installed (brew install --cask blackhole-2ch); use --audio speakers." >&2
+  exit 1
+fi
 
 # without_keys <keys, as an extended regex> <file>: the TOML file without
 # those top-level keys, including arrays spread over several lines.
@@ -280,7 +304,12 @@ user_config="${XDG_CONFIG_HOME:-$HOME/.config}/zeg/config.toml"
 history="$run/history.jsonl"
 {
   if [ -f "$user_config" ]; then
-    without_keys 'history|replacements|voice_processing' "$user_config"
+    # From BlackHole, zeg must record from the default input.
+    if [ "$audio" = blackhole ]; then
+      without_keys 'history|replacements|voice_processing|microphones' "$user_config"
+    else
+      without_keys 'history|replacements|voice_processing' "$user_config"
+    fi
   fi
   echo "history = \"$history\""
   echo "voice_processing = false"
@@ -390,11 +419,15 @@ wait_until 10 spoon_reloaded || {
 }
 spoon_loaded=true
 output="$(hsr "dofile('$run/probe.lua'); spoon.Zeg.binary = '$run/zeg-wrapper'
-  hs.alert.show('spoon-check is dictating with say: hands off and stay quiet', 4)
+  hs.alert.show('spoon-check is dictating with say: hands off$([ "$audio" = speakers ] && echo ' and stay quiet')', 4)
   return '@'..'@' .. hs.audiodevice.defaultOutputDevice():name()")" || exit 1
-echo "Output: $output, volume $volume, muted $muted."
-if [ "$muted" = true ] || { [[ "$volume" =~ ^[0-9]+$ ]] && [ "$volume" -lt 30 ]; }; then
-  echo "Turning the volume up to 40 for the run."
+if [ "$audio" = blackhole ]; then
+  previous_input="$(hsv 'hs.audiodevice.defaultInputDevice():uid()')" || exit 1
+  hsx "hs.audiodevice.findInputByName('$blackhole'):setDefaultInputDevice()" || exit 1
+  echo "Audio: say into $blackhole, the default input for the run."
+else
+  # The same volume every run: loud enough for the microphone, never blaring.
+  echo "Audio: say through $output at volume 40 (yours, $volume, muted $muted, comes back after) into the microphone."
   volume_changed=true
   osa -e 'set volume output volume 40' -e 'set volume output muted false'
 fi
@@ -434,7 +467,11 @@ start_dictation() {
 
 speak() {
   printf '  say: "%s"\n' "$1"
-  within 15 say "$1"
+  if [ "$audio" = blackhole ]; then
+    within 15 say -a "$blackhole" "$1"
+  else
+    within 15 say "$1"
+  fi
   # The last words reach zeg a moment after say returns.
   sleep 0.5
 }
@@ -620,7 +657,8 @@ done
 
 echo
 echo "────────────────────────────────────────"
-printf '%d passed, %d failed, %d skipped\n' "$passed" "${#fails[@]}" "${#skips[@]}"
+printf '%d passed, %d failed, %d skipped, with say %s\n' "$passed" "${#fails[@]}" "${#skips[@]}" \
+  "$([ "$audio" = blackhole ] && echo "into $blackhole" || echo "through the speakers")"
 for f in "${fails[@]+"${fails[@]}"}"; do printf '  ✗ %s\n' "$f"; done
 for s in "${skips[@]+"${skips[@]}"}"; do printf '  - %s\n' "$s"; done
 if [ "${#fails[@]}" -gt 0 ] || [ "$ran" -eq 0 ]; then
