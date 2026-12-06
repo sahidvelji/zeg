@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="Check the working tree's Zeg.spoon in Hammerspoon, dictating into TextEdit"
+#MISE description="Check the working tree's Zeg.spoon in Hammerspoon, dictating into NeoVim in Ghostty"
 #MISE depends=["build"]
 #USAGE flag "--only <steps>" help="Run only these steps, separated by commas"
 #USAGE flag "--list" help="List the steps and exit"
@@ -8,15 +8,17 @@ set -o nounset -o pipefail
 
 # Loads the working tree's Zeg.spoon into Hammerspoon in place of the
 # installed one, runs the freshly built zeg with a throwaway config and
-# history, and dictates made-up sentences into a scratch TextEdit document.
+# history, and dictates made-up sentences into NeoVim in a new tab of the
+# front Ghostty window, reading the pastes back through NeoVim's socket.
 # `say` speaks the sentences, so voice processing is off (it would cancel
 # the Mac's own speaker output), and System Events presses Escape, which
 # reaches the Spoon's real hotkey. Everything is put back on exit.
 #
 # Needs: Hammerspoon running with hs.ipc and the hs command; the installed
 # Spoon linked at ~/.hammerspoon/Spoons/Zeg.spoon; Accessibility for the
-# terminal (to press Escape) and permission to control TextEdit; a quiet
-# room and audible speakers, not headphones.
+# terminal (to press Escape) and permission to control Ghostty; nvim;
+# a quiet room and audible speakers, not headphones.
+# Every wait has a time limit, and the whole run stops after two minutes.
 
 steps=(normal escape-recording escape-transcribing silence mic)
 if [ "${usage_list:-false}" = true ]; then
@@ -62,13 +64,38 @@ check() {
   if [ "$1" -eq 0 ]; then pass "$2"; else fail "$2${3:+ ($3)}"; fi
 }
 
+# within <seconds> <command>…: runs the command, ending it with SIGTERM if
+# it takes longer. Waiting with the wait builtin keeps this script's own
+# traps, such as the time limit's, responsive.
+within() {
+  local seconds="$1"
+  shift
+  # A background job's stdin is /dev/null unless given explicitly.
+  "$@" <&0 &
+  local pid=$!
+  # The timer's output goes nowhere: a leftover sleep holding a pipe open
+  # would make the caller's $(…) wait for it.
+  (
+    sleep "$seconds"
+    kill -TERM "$pid" 2>/dev/null
+  ) >/dev/null 2>&1 &
+  local timer=$!
+  wait "$pid"
+  local status=$?
+  kill "$timer" 2>/dev/null
+  wait "$timer" 2>/dev/null
+  return "$status"
+}
+
 # hs reads stdin when it is not a terminal, which hangs under Claude Code's `!`.
-hs() { command hs "$@" </dev/null; }
+hs() { within 3 command hs "$@" </dev/null; }
+osa() { within 5 osascript "$@"; }
 
 # Runs Lua in Hammerspoon and prints what follows "@@" in its answer.
 # Hammerspoon refuses a request that arrives while it is handling another
-# ("already recursing"), and a refused request runs nothing,
-# so retry until the answer carries the marker.
+# ("already recursing"), and a refused request runs nothing, so retry those.
+# Any other answer without the marker is an error: retrying could run a
+# call such as toggle() twice.
 hsr() {
   local out
   for _ in {1..50}; do
@@ -77,6 +104,10 @@ hsr() {
       out="${out##*@@}"
       printf '%s\n' "${out%%$'\n'*}"
       return 0
+    fi
+    if [[ "$out" != *"already recursing"* ]]; then
+      echo "Hammerspoon failed: $1: $out" >&2
+      return 1
     fi
     sleep 0.1
   done
@@ -89,14 +120,18 @@ hsx() { hsr "$1; return '@@ok'" >/dev/null; }
 # Signals the zeg that this run started, if one is running.
 signal_zeg() { pkill "-$1" -f "$run/config.toml"; }
 
-volume="$(osascript -e 'output volume of (get volume settings)')"
-muted="$(osascript -e 'output muted of (get volume settings)')"
+volume="$(osa -e 'output volume of (get volume settings)')"
+muted="$(osa -e 'output muted of (get volume settings)')"
 volume_changed=false
 front_app=""
-doc=""
+# Ghostty's ids for the editor's window and tab, and the tab selected before.
+editor_window=""
+editor_tab=""
+previous_tab=""
 
 cleanup() {
   trap - EXIT INT TERM
+  kill "$time_limit" 2>/dev/null
   echo
   echo "Cleaning up…"
   signal_zeg CONT
@@ -104,19 +139,39 @@ cleanup() {
   ln -sfn "$installed_spoon" "$spoon_link"
   hsx 'hs.timer.doAfter(0.2, hs.reload)'
   if [ "$volume_changed" = true ]; then
-    osascript -e "set volume output volume $volume" -e "set volume output muted $muted"
+    osa -e "set volume output volume $volume" -e "set volume output muted $muted"
   fi
-  if [ -n "$doc" ]; then
-    osascript -e "tell application \"TextEdit\" to close document \"$doc\" saving no" >/dev/null 2>&1
+  if [ -n "$editor_tab" ]; then
+    within 2 nvim --server "$socket" --remote-send '<C-\><C-n>:qa!<CR>' >/dev/null 2>&1
+    ghostty_tab close "$editor_tab" >/dev/null 2>&1
+  fi
+  if [ -n "$previous_tab" ]; then
+    ghostty_tab select "$previous_tab" >/dev/null 2>&1
   fi
   if [ -n "$front_app" ]; then
-    osascript -e "tell application id \"$front_app\" to activate" >/dev/null 2>&1
+    osa -e "tell application id \"$front_app\" to activate" >/dev/null 2>&1
   fi
   case "$run" in "$here"/zeg-spoon-check.*) rm -rf "$run" ;; esac
   echo "Installed Spoon restored and Hammerspoon reloaded."
 }
+# ghostty_tab <select|close> <tab id>: a tab of the editor's window.
+ghostty_tab() {
+  osa -e 'tell application "Ghostty"' \
+    -e "$1 tab (first tab of window id \"$editor_window\" whose id is \"$2\")" \
+    -e 'end tell'
+}
+
 trap cleanup EXIT
-trap 'exit 130' INT TERM
+trap 'exit 130' INT
+trap 'echo "spoon-check was stopped: over two minutes, or SIGTERM." >&2; exit 143' TERM
+# The time limit: SIGTERM ends the run through cleanup. A normal run takes
+# under a minute.
+(
+  sleep 120
+  kill -TERM $$
+) >/dev/null 2>&1 &
+time_limit=$!
+disown "$time_limit"
 
 wanted() { [ -z "$only" ] || [[ ",$only," == *",$1,"* ]]; }
 
@@ -189,7 +244,7 @@ ln -sfn "$repo/Zeg.spoon" "$spoon_link"
 hsx 'hs.timer.doAfter(0.2, hs.reload)'
 sleep 2
 for _ in {1..50}; do
-  [ "$(hsr 'return "@@" .. tostring(spoon ~= nil and spoon.Zeg ~= nil and spoon.Zeg.status ~= nil)')" = true ] && break
+  [ "$(hsr 'return "@@" .. tostring(spoon ~= nil and spoon.Zeg ~= nil and spoon.Zeg.status ~= nil)' 2>/dev/null)" = true ] && break
   sleep 0.2
 done
 [ "$(hsr 'return "@@" .. tostring(spoon.Zeg.status ~= nil)')" = true ] || {
@@ -201,16 +256,40 @@ echo "Output: $(hsr 'return "@@" .. hs.audiodevice.defaultOutputDevice():name()'
 if [ "$muted" = true ] || { [[ "$volume" =~ ^[0-9]+$ ]] && [ "$volume" -lt 30 ]; }; then
   echo "Turning the volume up to 40 for the run."
   volume_changed=true
-  osascript -e 'set volume output volume 40' -e 'set volume output muted false'
+  osa -e 'set volume output volume 40' -e 'set volume output muted false'
 fi
 
-doc="zeg-check-$$.rtf"
-if ! osascript -e 'tell application "TextEdit"' -e 'activate' -e 'set d to make new document' \
-  -e "save d in POSIX file \"$run/$doc\"" -e 'end tell' >/dev/null; then
-  doc=""
-  echo "Couldn't open a TextEdit document (allow your terminal to control TextEdit)." >&2
+# The tab's title, without Lua pattern characters, for hs.window.find.
+editor_title="zegcheck$$"
+socket="$run/nvim.sock"
+ids="$(osa <<APPLESCRIPT
+tell application "Ghostty"
+  set cfg to new surface configuration
+  set command of cfg to "$(command -v nvim) --clean --listen $socket"
+  if (count of windows) is 0 then
+    set w to new window with configuration cfg
+    set previous to ""
+  else
+    set w to front window
+    set previous to id of selected tab of w
+    new tab in w with configuration cfg
+  end if
+  set t to selected tab of w
+  set name override of t to "$editor_title"
+  return (id of w) & " " & (id of t) & " " & previous
+end tell
+APPLESCRIPT
+)" || {
+  echo "Couldn't open a Ghostty tab (allow your terminal to control Ghostty)." >&2
   exit 1
-fi
+}
+read -r editor_window editor_tab previous_tab <<<"$ids"
+deadline=$((SECONDS + 10))
+until [ -S "$socket" ] || [ "$SECONDS" -ge "$deadline" ]; do sleep 0.2; done
+[ -S "$socket" ] || {
+  echo "NeoVim didn't start in the Ghostty tab." >&2
+  exit 1
+}
 hsx 'hs.alert.show("spoon-check is dictating with say: hands off and stay quiet", 4)'
 
 # --- Helpers ---------------------------------------------------------------
@@ -224,14 +303,16 @@ field() {
 }
 alert_count() { hsr 'return "@@" .. #zegAlerts'; }
 alerts_since() { hsr "return '@@' .. zegAlertsSince($1)"; }
-doc_text() { osascript -e "tell application \"TextEdit\" to return text of document \"$doc\""; }
+nvim_eval() { within 2 nvim --server "$socket" --remote-expr "$1"; }
+doc_text() { nvim_eval 'join(getline(1, "$"), "\n")'; }
+doc_lines() { nvim_eval 'line("$")'; }
 history_lines() { wc -l <"$history" | tr -d ' '; }
 contains() { grep --quiet --ignore-case -- "$2" <<<"$1"; }
 # Presses Escape and waits for the Spoon to handle it; prints the probe.
 press_escape() {
-  osascript -e 'tell application "System Events" to key code 53'
-  local p=""
-  for _ in {1..40}; do
+  osa -e 'tell application "System Events" to key code 53'
+  local p="" deadline=$((SECONDS + 3))
+  while [ "$SECONDS" -lt "$deadline" ]; do
     p="$(probe)"
     [ "$(field "$p" 2)" = true ] && break
     sleep 0.05
@@ -239,33 +320,37 @@ press_escape() {
   printf '%s\n' "$p"
 }
 
+# Empties NeoVim's buffer and focuses its tab.
 focus_doc() {
-  osascript -e 'tell application "TextEdit"' -e 'activate' \
-    -e "set index of (first window whose name is \"$doc\") to 1" -e 'end tell' >/dev/null
+  nvim_eval 'execute("%delete _")' >/dev/null
+  ghostty_tab select "$editor_tab" >/dev/null
+  hsx "hs.window.find('$editor_title'):focus()"
   for _ in {1..20}; do
-    [ "$(hsr 'local w = hs.window.focusedWindow(); return "@@" .. (w and w:title() or "")')" = "$doc" ] && return 0
+    [ "$(hsr 'local w = hs.window.focusedWindow(); return "@@" .. (w and w:title() or "")')" = "$editor_title" ] && return 0
     sleep 0.1
   done
   return 1
 }
 
+# zeg gives up 10 seconds after SIGINT.
 wait_idle() {
-  for _ in {1..300}; do
+  local deadline=$((SECONDS + 12))
+  while [ "$SECONDS" -lt "$deadline" ]; do
     [ "$(field "$(probe)" 1)" = idle ] && return 0
     sleep 0.1
   done
   return 1
 }
 
-# Starts a dictation into the TextEdit document and waits for the red dot.
+# Starts a dictation into an empty NeoVim buffer and waits for the red dot.
 start_and_wait_ready() {
   focus_doc || {
-    fail "$1: couldn't focus the TextEdit document"
+    fail "$1: couldn't focus NeoVim's window"
     return 1
   }
-  hsx 'spoon.Zeg:toggle()'
-  local p=""
-  for _ in {1..200}; do
+  hsx 'spoon.Zeg:toggle()' || return 1
+  local p="" deadline=$((SECONDS + 8))
+  while [ "$SECONDS" -lt "$deadline" ]; do
     p="$(probe)"
     [ "$(field "$p" 4)" = red ] && {
       ready_probe="$p"
@@ -280,9 +365,20 @@ start_and_wait_ready() {
   return 1
 }
 
+# Waits up to 2 seconds for the paste to reach NeoVim; prints the buffer.
+pasted_text() {
+  local text="" deadline=$((SECONDS + 2))
+  while [ "$SECONDS" -lt "$deadline" ]; do
+    text="$(doc_text)"
+    [ -n "$text" ] && break
+    sleep 0.1
+  done
+  printf '%s\n' "$text"
+}
+
 speak() {
   printf '  say: "%s"\n' "$1"
-  say "$1"
+  within 15 say "$1"
   sleep 0.5
 }
 
@@ -308,8 +404,7 @@ check_transcribing() {
 step_normal() {
   echo
   echo "▶ normal: dictate, see \"transcribing\", get the paste"
-  local before_text before_hist alerts_n s after
-  before_text="$(doc_text)"
+  local before_hist alerts_n s after
   before_hist="$(history_lines)"
   alerts_n="$(alert_count)"
   start_and_wait_ready normal || return
@@ -317,28 +412,25 @@ step_normal() {
   s="$(stop_twice)"
   check_transcribing normal "$s"
   wait_idle || fail "normal: zeg never finished"
-  sleep 1.5
-  after="$(doc_text)"
-  after="${after#"$before_text"}"
+  after="$(pasted_text)"
   [ "$(field "$(probe)" 3)" = none ]
   check $? "normal: the pill is gone"
   contains "$after" lighthouse || contains "$after" otters
-  check $? "normal: the text was pasted into TextEdit" "TextEdit has: $after"
+  check $? "normal: the text was pasted into NeoVim" "NeoVim has: $after"
+  [ "$(doc_lines)" -eq 1 ]
+  check $? "normal: the paste has no trailing newline" "NeoVim has $(doc_lines) lines"
   [ "$(history_lines)" -eq $((before_hist + 1)) ]
   check $? "normal: one dictation saved to the test history"
   [ -z "$(alerts_since "$alerts_n")" ]
   check $? "normal: no alert" "$(alerts_since "$alerts_n")"
   ! contains "$(hsr "return \"@@\" .. zegLogged()")" lighthouse
   check $? "normal: the transcript isn't logged"
-  # Separate later pastes from this one.
-  osascript -e "tell application \"TextEdit\" to set text of document \"$doc\" to (text of document \"$doc\") & return" >/dev/null
 }
 
 step_escape_recording() {
   echo
   echo "▶ escape-recording: Escape while recording cancels and saves nothing"
-  local before_text before_hist alerts_n p
-  before_text="$(doc_text)"
+  local before_hist alerts_n p
   before_hist="$(history_lines)"
   alerts_n="$(alert_count)"
   start_and_wait_ready escape-recording || return
@@ -349,8 +441,9 @@ step_escape_recording() {
   [ "$(field "$p" 3)" = none ]
   check $? "escape-recording: the pill disappears at once" "$p"
   wait_idle || fail "escape-recording: zeg never exited"
-  sleep 1.5
-  [ "$(doc_text)" = "$before_text" ]
+  # The Spoon pastes as zeg exits; give a paste that shouldn't come time to.
+  sleep 0.5
+  [ -z "$(doc_text)" ]
   check $? "escape-recording: nothing pasted"
   [ "$(history_lines)" -eq "$before_hist" ]
   check $? "escape-recording: nothing saved to history"
@@ -364,8 +457,7 @@ step_escape_recording() {
 step_escape_transcribing() {
   echo
   echo "▶ escape-transcribing: Escape while transcribing cancels the paste"
-  local before_text alerts_n s p
-  before_text="$(doc_text)"
+  local alerts_n s p
   alerts_n="$(alert_count)"
   start_and_wait_ready escape-transcribing || return
   speak "Bake the walnut bread before the orchestra arrives."
@@ -379,9 +471,10 @@ step_escape_transcribing() {
   [ "$(field "$p" 3)" = none ]
   check $? "escape-transcribing: the pill disappears at once" "$p"
   wait_idle || fail "escape-transcribing: zeg never exited"
-  sleep 1.5
-  [ "$(doc_text)" = "$before_text" ]
-  check $? "escape-transcribing: nothing pasted" "TextEdit has: $(doc_text)"
+  # The Spoon pastes as zeg exits; give a paste that shouldn't come time to.
+  sleep 0.5
+  [ -z "$(doc_text)" ]
+  check $? "escape-transcribing: nothing pasted" "NeoVim has: $(doc_text)"
   [ -z "$(alerts_since "$alerts_n")" ]
   check $? "escape-transcribing: no alert" "$(alerts_since "$alerts_n")"
 }
@@ -389,18 +482,18 @@ step_escape_transcribing() {
 step_silence() {
   echo
   echo "▶ silence: an empty result says \"no speech captured\""
-  local before_text alerts_n s alerts
-  before_text="$(doc_text)"
+  local alerts_n s alerts
   alerts_n="$(alert_count)"
   start_and_wait_ready silence || return
-  sleep 4
+  sleep 2
   s="$(stop_twice)"
   check_transcribing silence "$s"
   wait_idle || fail "silence: zeg never finished"
-  sleep 1.5
+  # The Spoon pastes as zeg exits; give a paste that shouldn't come time to.
+  sleep 0.5
   alerts="$(alerts_since "$alerts_n")"
-  if [ "$(doc_text)" != "$before_text" ]; then
-    skip "silence: zeg heard something in the room; re-run with --only silence (TextEdit has: $(doc_text))"
+  if [ -n "$(doc_text)" ]; then
+    skip "silence: zeg heard something in the room; re-run with --only silence (NeoVim has: $(doc_text))"
     return
   fi
   [ "$alerts" = "zeg: no speech captured" ]
@@ -410,8 +503,7 @@ step_silence() {
 step_mic() {
   echo
   echo "▶ mic: the microphone warning and \"transcribing\" both fit on the pill"
-  local before_text s after
-  before_text="$(doc_text)"
+  local s after
   ln -sfn "$run/mic.toml" "$run/config.toml"
   if start_and_wait_ready mic; then
     contains "$(field "$ready_probe" 3)" "⚠"
@@ -422,11 +514,9 @@ step_mic() {
     s="$(stop_twice)"
     check_transcribing mic "$s"
     wait_idle || fail "mic: zeg never finished"
-    sleep 1.5
-    after="$(doc_text)"
-    after="${after#"$before_text"}"
+    after="$(pasted_text)"
     contains "$after" kite || contains "$after" harbour
-    check $? "mic: the text was pasted into TextEdit" "TextEdit has: $after"
+    check $? "mic: the text was pasted into NeoVim" "NeoVim has: $after"
   fi
   ln -sfn "$run/normal.toml" "$run/config.toml"
 }
@@ -434,7 +524,15 @@ step_mic() {
 # --- Run -------------------------------------------------------------------
 
 for step in "${steps[@]}"; do
-  if wanted "$step"; then "step_${step//-/_}"; fi
+  wanted "$step" || continue
+  # A step that leaves the Spoon busy would make every later one wait out
+  # its time limits, so stop instead.
+  state="$(field "$(probe)" 1)"
+  if [ "$state" != idle ]; then
+    fail "the Spoon is still \"$state\" before $step; stopping the run"
+    break
+  fi
+  "step_${step//-/_}"
 done
 
 echo

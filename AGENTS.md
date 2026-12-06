@@ -31,10 +31,13 @@ configured by their `#MISE` comments.
   Linted with selene and stylua; it has no tests in CI,
   so check changes with `mise run spoon-check`.
   It loads the working tree's Spoon into Hammerspoon,
-  dictates made-up sentences into TextEdit with `say`,
+  dictates made-up sentences with `say`
+  into NeoVim in a new tab of the front Ghostty window,
   presses Escape through System Events,
   and puts the installed Spoon back when it exits.
-  It needs Hammerspoon running with `hs.ipc`,
+  It takes about 30 seconds and takes over the keyboard focus,
+  so leave the Mac alone while it runs.
+  It needs Hammerspoon running with `hs.ipc`, Ghostty, nvim,
   audible speakers and a quiet room;
   its output is kept in `$TMPDIR/zeg-spoon-check.txt`.
   Add a step when the Spoon gains a behaviour,
