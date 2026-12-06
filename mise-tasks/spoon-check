@@ -28,6 +28,11 @@ if [ "${usage_list:-false}" = true ]; then
   exit 0
 fi
 only="${usage_only:-}"
+only="${only// /}"
+if [ -n "$only" ] && [ -z "${only//,/}" ]; then
+  echo "no steps selected (see --list)" >&2
+  exit 2
+fi
 for name in ${only//,/ }; do
   [[ " ${steps[*]} " == *" $name "* ]] || {
     echo "unknown step: $name (see --list)" >&2
@@ -52,7 +57,7 @@ installed_spoon="$(readlink "$spoon_link")" || {
   exit 1
 }
 echo "Installed Spoon: $installed_spoon"
-run="$(mktemp --directory "$here/zeg-spoon-check.XXXXXX")"
+run="$(mktemp --directory "$here/zeg-spoon-check.XXXXXX")" || exit 1
 socket="$run/nvim.sock"
 # The tab's title, without Lua pattern characters, for hs.window.find.
 editor_title="zegcheck$$"
@@ -129,15 +134,18 @@ osa() { within 5 osascript "$@"; }
 hs() { command hs -t 3 "$@" </dev/null; }
 
 # Runs Lua in Hammerspoon and prints the line after "@@" in its answer.
+# Snippets build the marker at runtime ('@'..'@'), since an error message
+# quotes the snippet's source.
 # Hammerspoon refuses a request that arrives while it is handling another
 # ("already recursing"), and a refused request runs nothing, so retry those.
 # Any other answer without the marker is an error: retrying could run a
 # call such as toggle() twice.
 hsr() {
-  local out
+  local out status
   for _ in {1..50}; do
     out="$(hs -c "$1" 2>&1)"
-    if [[ "$out" == *@@* ]]; then
+    status=$?
+    if [ "$status" -eq 0 ] && [[ "$out" == *@@* ]]; then
       out="${out##*@@}"
       printf '%s\n' "${out%%$'\n'*}"
       return 0
@@ -152,9 +160,9 @@ hsr() {
   return 1
 }
 # Prints the value of a Lua expression.
-hsv() { hsr "return '@@' .. tostring($1)"; }
+hsv() { hsr "return '@'..'@' .. tostring($1)"; }
 # Runs Lua for its effect.
-hsx() { hsr "$1; return '@@ok'" >/dev/null; }
+hsx() { hsr "$1; return '@'..'@ok'" >/dev/null; }
 
 # Run from a terminal, a NeoVim client starts its own UI on the terminal,
 # writing the answer there and querying the terminal; --headless and no
@@ -179,6 +187,7 @@ parse_probe() {
 }
 probe() {
   local line
+  p_state="" p_cancelled="" p_restoring="" p_colour="" p_fits="" p_text=""
   line="$(hsv 'zegProbe()')" || return 1
   parse_probe "$line"
 }
@@ -191,6 +200,7 @@ volume_settings="$(osa -e 'set s to get volume settings' \
   -e 'return (output volume of s as text) & " " & (output muted of s as text)')"
 read -r volume muted <<<"$volume_settings"
 volume_changed=false
+spoon_swapped=false
 spoon_loaded=false
 time_limit=""
 front_app=""
@@ -199,22 +209,32 @@ editor_window=""
 editor_tab=""
 previous_tab=""
 
+# Every wait here has a time limit, so further Ctrl-Cs are caught and
+# dropped rather than cutting the cleanup short. A handler, unlike an
+# ignored signal, isn't inherited, so within can still end its commands.
 cleanup() {
-  trap - EXIT INT TERM
+  trap : INT TERM
+  trap - EXIT
   [ -z "$time_limit" ] || kill "$time_limit" 2>/dev/null
   echo
   echo "Cleaning up…"
   signal_zeg CONT
   signal_zeg TERM
+  if [ "$spoon_swapped" = true ]; then
+    ln -sfn "$installed_spoon" "$spoon_link"
+  fi
   if [ "$spoon_loaded" = true ]; then
     # A paste puts the clipboard back a second later; a reload would cancel it.
+    wait_until 2 is_idle 2>/dev/null
+    sleep 0.2
     wait_until 2 clipboard_restored 2>/dev/null
   fi
-  ln -sfn "$installed_spoon" "$spoon_link"
-  if hsx 'hs.timer.doAfter(0.2, hs.reload)'; then
-    echo "Installed Spoon restored and Hammerspoon reloaded."
-  else
-    echo "Installed Spoon restored, but reload Hammerspoon yourself: it still runs the working tree's." >&2
+  if [ "$spoon_swapped" = true ]; then
+    if hsx 'hs.timer.doAfter(0.2, hs.reload)'; then
+      echo "Installed Spoon restored and Hammerspoon reloaded."
+    else
+      echo "Installed Spoon restored, but reload Hammerspoon yourself: it still runs the working tree's." >&2
+    fi
   fi
   if [ "$volume_changed" = true ]; then
     osa -e "set volume output volume $volume" -e "set volume output muted $muted"
@@ -244,20 +264,29 @@ disown "$time_limit"
 
 # --- Setup -----------------------------------------------------------------
 
+# without_keys <keys, as an extended regex> <file>: the TOML file without
+# those top-level keys, including arrays spread over several lines.
+without_keys() {
+  awk -v keys="$1" '
+    skipping { if ($0 ~ /\]/) skipping = 0; next }
+    $0 ~ "^[[:space:]]*(" keys ")[[:space:]]*=" { if ($0 ~ /\[/ && $0 !~ /\]/) skipping = 1; next }
+    { print }
+  ' "$2"
+}
+
 # Throwaway configs: yours with voice processing off and without history
 # and replacement rules, which would change the text; history goes in $run.
 user_config="${XDG_CONFIG_HOME:-$HOME/.config}/zeg/config.toml"
 history="$run/history.jsonl"
 {
   if [ -f "$user_config" ]; then
-    grep --invert-match --extended-regexp \
-      '^[[:space:]]*(history|replacements|voice_processing)[[:space:]]*=' "$user_config"
+    without_keys 'history|replacements|voice_processing' "$user_config"
   fi
   echo "history = \"$history\""
   echo "voice_processing = false"
 } >"$run/normal.toml"
 {
-  grep --invert-match --extended-regexp '^[[:space:]]*microphones[[:space:]]*=' "$run/normal.toml"
+  without_keys microphones "$run/normal.toml"
   echo 'microphones = ["Made-up Microphone"]'
 } >"$run/mic.toml"
 touch "$history"
@@ -310,13 +339,15 @@ hs.alert.show = function(message, ...)
 end
 EOF
 
-if [ "$(hsv 'hs.caffeinate.sessionProperties().CGSSessionScreenIsLocked == true')" != false ]; then
+locked="$(hsv 'hs.caffeinate.sessionProperties().CGSSessionScreenIsLocked == true')" || exit 1
+if [ "$locked" != false ]; then
   echo "The screen is locked; unlock it and run spoon-check again." >&2
   exit 1
 fi
 front_app="$(hsv 'hs.application.frontmostApplication():bundleID() or ""')"
 
 echo "Loading the working tree's Spoon into Hammerspoon…"
+spoon_swapped=true
 ln -sfn "$repo/Zeg.spoon" "$spoon_link"
 # The reload clears this global, telling the new Spoon from the old one.
 hsx 'zegCheckBeforeReload = true; hs.timer.doAfter(0.2, hs.reload)' || exit 1
@@ -360,7 +391,7 @@ wait_until 10 spoon_reloaded || {
 spoon_loaded=true
 output="$(hsr "dofile('$run/probe.lua'); spoon.Zeg.binary = '$run/zeg-wrapper'
   hs.alert.show('spoon-check is dictating with say: hands off and stay quiet', 4)
-  return '@@' .. hs.audiodevice.defaultOutputDevice():name()")" || exit 1
+  return '@'..'@' .. hs.audiodevice.defaultOutputDevice():name()")" || exit 1
 echo "Output: $output, volume $volume, muted $muted."
 if [ "$muted" = true ] || { [[ "$volume" =~ ^[0-9]+$ ]] && [ "$volume" -lt 30 ]; }; then
   echo "Turning the volume up to 40 for the run."
