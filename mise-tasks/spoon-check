@@ -578,12 +578,23 @@ step_silence() {
   check_alerts "the alert says \"zeg: no speech captured\"" "zeg: no speech captured"
 }
 
+ten_minutes_shown_last() { [[ "$p_text" == 10:0* ]]; }
+ten_minutes_shown() { probe && ten_minutes_shown_last; }
+
 step_mic() {
-  echo "▶ mic: the microphone warning and \"transcribing\" both fit on the pill"
+  echo "▶ mic: the microphone warning fits on the pill, past ten minutes too"
   ln -sfn "$run/mic.toml" "$run/config.toml"
   start_dictation || return
   check "the pill warns with the microphone in use" "text: $p_text" contains "$p_text" "⚠"
   check "the warning fits on the pill" "text: $p_text" [ "$p_fits" = true ]
+  # The timer reads the clock through hs.timer.secondsSinceEpoch, so moving
+  # that ten minutes ahead makes the time one digit longer.
+  hsx 'zegClock = hs.timer.secondsSinceEpoch
+    hs.timer.secondsSinceEpoch = function() return zegClock() + 600 end' || return
+  wait_until 3 ten_minutes_shown
+  hsx 'hs.timer.secondsSinceEpoch = zegClock' || return
+  check "after ten minutes the pill shows the time" "text: $p_text" ten_minutes_shown_last
+  check "the longer time and the warning still fit" "text: $p_text" [ "$p_fits" = true ]
   speak "A paper kite drifted over the quiet harbour."
   stop_twice || return
   wait_idle || return

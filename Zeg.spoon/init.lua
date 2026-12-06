@@ -100,6 +100,12 @@ local function fitPill(text)
   pill[3].frame = { x = textFrame.x, y = textFrame.y, w = textFrame.w + extra, h = textFrame.h }
 end
 
+-- Sets the pill's text, widening the pill first if the text needs it.
+local function setPillText(text)
+  fitPill(text)
+  pill[3].text = text
+end
+
 -- Shows the pill grey while zeg listen starts, then red with the time
 -- since the microphone's audio began reaching the speech engine,
 -- which zeg signals by creating the file at readyPath. The file names
@@ -149,13 +155,12 @@ local function showPill(readyPath)
     os.remove(readyPath)
     pillTimer:stop()
     local suffix = microphone ~= "" and ("  ⚠ " .. microphone) or ""
-    fitPill("0:00" .. suffix)
     local readyAt = hs.timer.secondsSinceEpoch()
     setDot("red")
-    pill[3].text = "0:00" .. suffix
+    setPillText("0:00" .. suffix)
     pillTimer = hs.timer.doEvery(1, function()
       local seconds = math.floor(hs.timer.secondsSinceEpoch() - readyAt)
-      pill[3].text = string.format("%d:%02d", math.floor(seconds / 60), seconds % 60) .. suffix
+      setPillText(string.format("%d:%02d", math.floor(seconds / 60), seconds % 60) .. suffix)
     end)
   end)
 end
@@ -171,8 +176,7 @@ local function showPillWaiting(label)
     pillTimer = nil
   end
   setDot("grey")
-  fitPill(label)
-  pill[3].text = label
+  setPillText(label)
 end
 
 local function hidePill()
