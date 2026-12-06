@@ -330,7 +330,6 @@ run `zeg check`, and try the rule with
 `echo 'a made-up sentence' | zeg finish --history /dev/null`.
 Phrase rules match whole words anywhere, ignoring case,
 so suggest only phrases that won't occur in ordinary speech.
-Don't read zeg's history file: it holds my past dictations.
 ```
 
 ## History
