@@ -1,0 +1,448 @@
+#!/usr/bin/env bash
+#MISE description="Check the working tree's Zeg.spoon in Hammerspoon, dictating into TextEdit"
+#MISE depends=["build"]
+#USAGE flag "--only <steps>" help="Run only these steps, separated by commas"
+#USAGE flag "--list" help="List the steps and exit"
+# shellcheck disable=SC2319 # check takes the status of the test before it.
+set -o nounset -o pipefail
+
+# Loads the working tree's Zeg.spoon into Hammerspoon in place of the
+# installed one, runs the freshly built zeg with a throwaway config and
+# history, and dictates made-up sentences into a scratch TextEdit document.
+# `say` speaks the sentences, so voice processing is off (it would cancel
+# the Mac's own speaker output), and System Events presses Escape, which
+# reaches the Spoon's real hotkey. Everything is put back on exit.
+#
+# Needs: Hammerspoon running with hs.ipc and the hs command; the installed
+# Spoon linked at ~/.hammerspoon/Spoons/Zeg.spoon; Accessibility for the
+# terminal (to press Escape) and permission to control TextEdit; a quiet
+# room and audible speakers, not headphones.
+
+steps=(normal escape-recording escape-transcribing silence mic)
+if [ "${usage_list:-false}" = true ]; then
+  printf '%s\n' "${steps[@]}"
+  exit 0
+fi
+only="${usage_only:-}"
+
+repo="$(pwd)"
+zeg="$repo/.build/release/zeg"
+spoon_link="$HOME/.hammerspoon/Spoons/Zeg.spoon"
+here="${TMPDIR:-/tmp}"
+# Keep a copy of everything printed, so the results can be read afterwards.
+exec > >(tee "$here/zeg-spoon-check.txt") 2>&1
+command -v hs >/dev/null || {
+  echo "the hs command is missing; install it with hs.ipc.cliInstall()" >&2
+  exit 1
+}
+installed_spoon="$(readlink "$spoon_link")" || {
+  echo "$spoon_link is not a link; spoon-check only swaps a linked Spoon" >&2
+  exit 1
+}
+run="$(mktemp --directory "$here/zeg-spoon-check.XXXXXX")"
+
+passes=()
+fails=()
+skips=()
+pass() {
+  passes+=("$1")
+  printf '  \033[32m✓\033[0m %s\n' "$1"
+}
+fail() {
+  fails+=("$1")
+  printf '  \033[31m✗\033[0m %s\n' "$1"
+}
+skip() {
+  skips+=("$1")
+  printf '  \033[33m-\033[0m %s\n' "$1"
+}
+# check $? <description> [details shown on failure]: passes if the command
+# just before it succeeded. $? expands before any command in the details.
+check() {
+  if [ "$1" -eq 0 ]; then pass "$2"; else fail "$2${3:+ ($3)}"; fi
+}
+
+# hs reads stdin when it is not a terminal, which hangs under Claude Code's `!`.
+hs() { command hs "$@" </dev/null; }
+
+# Runs Lua in Hammerspoon and prints what follows "@@" in its answer.
+# Hammerspoon refuses a request that arrives while it is handling another
+# ("already recursing"), and a refused request runs nothing,
+# so retry until the answer carries the marker.
+hsr() {
+  local out
+  for _ in {1..50}; do
+    out="$(hs -c "$1" 2>&1)"
+    if [[ "$out" == *@@* ]]; then
+      out="${out##*@@}"
+      printf '%s\n' "${out%%$'\n'*}"
+      return 0
+    fi
+    sleep 0.1
+  done
+  echo "Hammerspoon kept refusing: $1" >&2
+  return 1
+}
+# Runs Lua for its effect, retrying like hsr.
+hsx() { hsr "$1; return '@@ok'" >/dev/null; }
+
+# Signals the zeg that this run started, if one is running.
+signal_zeg() { pkill "-$1" -f "$run/config.toml"; }
+
+volume="$(osascript -e 'output volume of (get volume settings)')"
+muted="$(osascript -e 'output muted of (get volume settings)')"
+volume_changed=false
+front_app=""
+doc=""
+
+cleanup() {
+  trap - EXIT INT TERM
+  echo
+  echo "Cleaning up…"
+  signal_zeg CONT
+  signal_zeg TERM
+  ln -sfn "$installed_spoon" "$spoon_link"
+  hsx 'hs.timer.doAfter(0.2, hs.reload)'
+  if [ "$volume_changed" = true ]; then
+    osascript -e "set volume output volume $volume" -e "set volume output muted $muted"
+  fi
+  if [ -n "$doc" ]; then
+    osascript -e "tell application \"TextEdit\" to close document \"$doc\" saving no" >/dev/null 2>&1
+  fi
+  if [ -n "$front_app" ]; then
+    osascript -e "tell application id \"$front_app\" to activate" >/dev/null 2>&1
+  fi
+  case "$run" in "$here"/zeg-spoon-check.*) rm -rf "$run" ;; esac
+  echo "Installed Spoon restored and Hammerspoon reloaded."
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+
+wanted() { [ -z "$only" ] || [[ ",$only," == *",$1,"* ]]; }
+
+# --- Setup -----------------------------------------------------------------
+
+# Throwaway configs: yours with voice processing off and without history
+# and replacement rules, which would change the text; history goes in $run.
+user_config="${XDG_CONFIG_HOME:-$HOME/.config}/zeg/config.toml"
+history="$run/history.jsonl"
+{
+  if [ -f "$user_config" ]; then
+    grep --invert-match --extended-regexp \
+      '^[[:space:]]*(history|replacements|voice_processing)[[:space:]]*=' "$user_config"
+  fi
+  echo "history = \"$history\""
+  echo "voice_processing = false"
+} >"$run/normal.toml"
+{
+  grep --invert-match --extended-regexp '^[[:space:]]*microphones[[:space:]]*=' "$run/normal.toml"
+  echo 'microphones = ["Made-up Microphone"]'
+} >"$run/mic.toml"
+ln -sfn "$run/normal.toml" "$run/config.toml"
+touch "$history"
+
+# The Spoon runs this in place of zeg: it adds --config and execs zeg,
+# so the Spoon's SIGINT and SIGTERM reach zeg itself.
+cat >"$run/zeg-wrapper" <<EOF
+#!/bin/sh
+command="\$1"
+shift
+exec "$zeg" "\$command" --config "$run/config.toml" "\$@"
+EOF
+chmod +x "$run/zeg-wrapper"
+
+cat >"$run/probe.lua" <<'EOF'
+-- state|cancelled|text|colour|fits, or state|cancelled|none.
+function zegProbe()
+  local s = spoon.Zeg:status()
+  local head = s.state .. "|" .. tostring(s.cancelled)
+  if s.pill == nil then
+    return head .. "|none"
+  end
+  return string.format("%s|%s|%s|%s", head, s.pill.text, s.pill.colour, tostring(s.pill.fits))
+end
+
+hs.logger.historySize(200)
+function zegLogged()
+  local out = {}
+  for _, entry in ipairs(hs.logger.history()) do
+    out[#out + 1] = entry.message
+  end
+  return (table.concat(out, " || "):gsub("\n", " "))
+end
+
+zegAlerts = {}
+local show = hs.alert.show
+hs.alert.show = function(message, ...)
+  table.insert(zegAlerts, tostring(message))
+  return show(message, ...)
+end
+function zegAlertsSince(n)
+  return table.concat({ table.unpack(zegAlerts, n + 1) }, " || ")
+end
+EOF
+
+front_app="$(hsr 'return "@@" .. (hs.application.frontmostApplication():bundleID() or "")')"
+
+echo "Loading the working tree's Spoon into Hammerspoon…"
+ln -sfn "$repo/Zeg.spoon" "$spoon_link"
+hsx 'hs.timer.doAfter(0.2, hs.reload)'
+sleep 2
+for _ in {1..50}; do
+  [ "$(hsr 'return "@@" .. tostring(spoon ~= nil and spoon.Zeg ~= nil and spoon.Zeg.status ~= nil)')" = true ] && break
+  sleep 0.2
+done
+[ "$(hsr 'return "@@" .. tostring(spoon.Zeg.status ~= nil)')" = true ] || {
+  echo "Hammerspoon didn't load the working tree's Spoon; stopping." >&2
+  exit 1
+}
+hsx "dofile('$run/probe.lua'); spoon.Zeg.binary = '$run/zeg-wrapper'"
+echo "Output: $(hsr 'return "@@" .. hs.audiodevice.defaultOutputDevice():name()'), volume $volume, muted $muted."
+if [ "$muted" = true ] || { [[ "$volume" =~ ^[0-9]+$ ]] && [ "$volume" -lt 30 ]; }; then
+  echo "Turning the volume up to 40 for the run."
+  volume_changed=true
+  osascript -e 'set volume output volume 40' -e 'set volume output muted false'
+fi
+
+doc="zeg-check-$$.rtf"
+if ! osascript -e 'tell application "TextEdit"' -e 'activate' -e 'set d to make new document' \
+  -e "save d in POSIX file \"$run/$doc\"" -e 'end tell' >/dev/null; then
+  doc=""
+  echo "Couldn't open a TextEdit document (allow your terminal to control TextEdit)." >&2
+  exit 1
+fi
+hsx 'hs.alert.show("spoon-check is dictating with say: hands off and stay quiet", 4)'
+
+# --- Helpers ---------------------------------------------------------------
+
+probe() { hsr 'return "@@" .. zegProbe()'; }
+# field <probe> <n>: the probe's nth field.
+field() {
+  local fields
+  IFS='|' read -r -a fields <<<"$1"
+  printf '%s' "${fields[$2 - 1]:-}"
+}
+alert_count() { hsr 'return "@@" .. #zegAlerts'; }
+alerts_since() { hsr "return '@@' .. zegAlertsSince($1)"; }
+doc_text() { osascript -e "tell application \"TextEdit\" to return text of document \"$doc\""; }
+history_lines() { wc -l <"$history" | tr -d ' '; }
+contains() { grep --quiet --ignore-case -- "$2" <<<"$1"; }
+# Presses Escape and waits for the Spoon to handle it; prints the probe.
+press_escape() {
+  osascript -e 'tell application "System Events" to key code 53'
+  local p=""
+  for _ in {1..40}; do
+    p="$(probe)"
+    [ "$(field "$p" 2)" = true ] && break
+    sleep 0.05
+  done
+  printf '%s\n' "$p"
+}
+
+focus_doc() {
+  osascript -e 'tell application "TextEdit"' -e 'activate' \
+    -e "set index of (first window whose name is \"$doc\") to 1" -e 'end tell' >/dev/null
+  for _ in {1..20}; do
+    [ "$(hsr 'local w = hs.window.focusedWindow(); return "@@" .. (w and w:title() or "")')" = "$doc" ] && return 0
+    sleep 0.1
+  done
+  return 1
+}
+
+wait_idle() {
+  for _ in {1..300}; do
+    [ "$(field "$(probe)" 1)" = idle ] && return 0
+    sleep 0.1
+  done
+  return 1
+}
+
+# Starts a dictation into the TextEdit document and waits for the red dot.
+start_and_wait_ready() {
+  focus_doc || {
+    fail "$1: couldn't focus the TextEdit document"
+    return 1
+  }
+  hsx 'spoon.Zeg:toggle()'
+  local p=""
+  for _ in {1..200}; do
+    p="$(probe)"
+    [ "$(field "$p" 4)" = red ] && {
+      ready_probe="$p"
+      return 0
+    }
+    [ "$(field "$p" 1)" = idle ] && break
+    sleep 0.1
+  done
+  fail "$1: the pill never turned red (last: $p)"
+  signal_zeg TERM
+  wait_idle
+  return 1
+}
+
+speak() {
+  printf '  say: "%s"\n' "$1"
+  say "$1"
+  sleep 0.5
+}
+
+# Stops with the hotkey's method twice in one go, probing after each press.
+stop_twice() {
+  hsr 'spoon.Zeg:toggle(); local a = zegProbe(); spoon.Zeg:toggle(); return "@@" .. a .. "#" .. zegProbe()'
+}
+
+check_transcribing() {
+  local a="${2%%#*}" b="${2##*#}"
+  [ "$(field "$a" 4)" = grey ]
+  check $? "$1: stopping turns the pill grey" "$a"
+  [ "$(field "$a" 3)" = transcribing ]
+  check $? "$1: the pill says \"transcribing\"" "$a"
+  [ "$(field "$a" 5)" = true ]
+  check $? "$1: \"transcribing\" fits on the pill" "$a"
+  [ "$(field "$b" 1)" = stopping ] && [ "$(field "$b" 3)" = transcribing ]
+  check $? "$1: a second press while transcribing is ignored" "$b"
+}
+
+# --- Steps -----------------------------------------------------------------
+
+step_normal() {
+  echo
+  echo "▶ normal: dictate, see \"transcribing\", get the paste"
+  local before_text before_hist alerts_n s after
+  before_text="$(doc_text)"
+  before_hist="$(history_lines)"
+  alerts_n="$(alert_count)"
+  start_and_wait_ready normal || return
+  speak "The purple lighthouse keeper counted seven sleepy otters."
+  s="$(stop_twice)"
+  check_transcribing normal "$s"
+  wait_idle || fail "normal: zeg never finished"
+  sleep 1.5
+  after="$(doc_text)"
+  after="${after#"$before_text"}"
+  [ "$(field "$(probe)" 3)" = none ]
+  check $? "normal: the pill is gone"
+  contains "$after" lighthouse || contains "$after" otters
+  check $? "normal: the text was pasted into TextEdit" "TextEdit has: $after"
+  [ "$(history_lines)" -eq $((before_hist + 1)) ]
+  check $? "normal: one dictation saved to the test history"
+  [ -z "$(alerts_since "$alerts_n")" ]
+  check $? "normal: no alert" "$(alerts_since "$alerts_n")"
+  ! contains "$(hsr "return \"@@\" .. zegLogged()")" lighthouse
+  check $? "normal: the transcript isn't logged"
+  # Separate later pastes from this one.
+  osascript -e "tell application \"TextEdit\" to set text of document \"$doc\" to (text of document \"$doc\") & return" >/dev/null
+}
+
+step_escape_recording() {
+  echo
+  echo "▶ escape-recording: Escape while recording cancels and saves nothing"
+  local before_text before_hist alerts_n p
+  before_text="$(doc_text)"
+  before_hist="$(history_lines)"
+  alerts_n="$(alert_count)"
+  start_and_wait_ready escape-recording || return
+  speak "Seven green umbrellas waited by the frozen canal."
+  p="$(press_escape)"
+  [ "$(field "$p" 2)" = true ]
+  check $? "escape-recording: Escape cancels" "$p"
+  [ "$(field "$p" 3)" = none ]
+  check $? "escape-recording: the pill disappears at once" "$p"
+  wait_idle || fail "escape-recording: zeg never exited"
+  sleep 1.5
+  [ "$(doc_text)" = "$before_text" ]
+  check $? "escape-recording: nothing pasted"
+  [ "$(history_lines)" -eq "$before_hist" ]
+  check $? "escape-recording: nothing saved to history"
+  [ -z "$(alerts_since "$alerts_n")" ]
+  check $? "escape-recording: no alert" "$(alerts_since "$alerts_n")"
+}
+
+# zeg finishes faster than Escape can follow the stop, so zeg is paused
+# (SIGSTOP) before stopping and resumed after Escape: the Spoon has sent
+# SIGINT and then SIGTERM, as if zeg were still transcribing.
+step_escape_transcribing() {
+  echo
+  echo "▶ escape-transcribing: Escape while transcribing cancels the paste"
+  local before_text alerts_n s p
+  before_text="$(doc_text)"
+  alerts_n="$(alert_count)"
+  start_and_wait_ready escape-transcribing || return
+  speak "Bake the walnut bread before the orchestra arrives."
+  signal_zeg STOP
+  s="$(stop_twice)"
+  check_transcribing escape-transcribing "$s"
+  p="$(press_escape)"
+  signal_zeg CONT
+  [ "$(field "$p" 2)" = true ]
+  check $? "escape-transcribing: Escape cancels" "$p"
+  [ "$(field "$p" 3)" = none ]
+  check $? "escape-transcribing: the pill disappears at once" "$p"
+  wait_idle || fail "escape-transcribing: zeg never exited"
+  sleep 1.5
+  [ "$(doc_text)" = "$before_text" ]
+  check $? "escape-transcribing: nothing pasted" "TextEdit has: $(doc_text)"
+  [ -z "$(alerts_since "$alerts_n")" ]
+  check $? "escape-transcribing: no alert" "$(alerts_since "$alerts_n")"
+}
+
+step_silence() {
+  echo
+  echo "▶ silence: an empty result says \"no speech captured\""
+  local before_text alerts_n s alerts
+  before_text="$(doc_text)"
+  alerts_n="$(alert_count)"
+  start_and_wait_ready silence || return
+  sleep 4
+  s="$(stop_twice)"
+  check_transcribing silence "$s"
+  wait_idle || fail "silence: zeg never finished"
+  sleep 1.5
+  alerts="$(alerts_since "$alerts_n")"
+  if [ "$(doc_text)" != "$before_text" ]; then
+    skip "silence: zeg heard something in the room; re-run with --only silence (TextEdit has: $(doc_text))"
+    return
+  fi
+  [ "$alerts" = "zeg: no speech captured" ]
+  check $? "silence: the alert says \"zeg: no speech captured\"" "alerts: $alerts"
+}
+
+step_mic() {
+  echo
+  echo "▶ mic: the microphone warning and \"transcribing\" both fit on the pill"
+  local before_text s after
+  before_text="$(doc_text)"
+  ln -sfn "$run/mic.toml" "$run/config.toml"
+  if start_and_wait_ready mic; then
+    contains "$(field "$ready_probe" 3)" "⚠"
+    check $? "mic: the pill warns with the microphone in use" "$ready_probe"
+    [ "$(field "$ready_probe" 5)" = true ]
+    check $? "mic: the warning fits on the pill" "$ready_probe"
+    speak "A paper kite drifted over the quiet harbour."
+    s="$(stop_twice)"
+    check_transcribing mic "$s"
+    wait_idle || fail "mic: zeg never finished"
+    sleep 1.5
+    after="$(doc_text)"
+    after="${after#"$before_text"}"
+    contains "$after" kite || contains "$after" harbour
+    check $? "mic: the text was pasted into TextEdit" "TextEdit has: $after"
+  fi
+  ln -sfn "$run/normal.toml" "$run/config.toml"
+}
+
+# --- Run -------------------------------------------------------------------
+
+for step in "${steps[@]}"; do
+  if wanted "$step"; then "step_${step//-/_}"; fi
+done
+
+echo
+echo "────────────────────────────────────────"
+printf '%d passed, %d failed, %d skipped\n' "${#passes[@]}" "${#fails[@]}" "${#skips[@]}"
+for f in "${fails[@]+"${fails[@]}"}"; do printf '  ✗ %s\n' "$f"; done
+for s in "${skips[@]+"${skips[@]}"}"; do printf '  - %s\n' "$s"; done
+if [ "${#fails[@]}" -gt 0 ]; then
+  echo "Re-run failed steps with --only <step>,… (see --list)."
+  exit 1
+fi

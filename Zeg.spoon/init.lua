@@ -74,12 +74,17 @@ end
 
 local grey = { white = 0.6 }
 
+-- The width the pill's text needs to stay on one line.
+local function textWidth(text)
+  local size = hs.drawing.getTextDrawingSize(text, { font = "Menlo", size = 15 })
+  -- The measured width can be a few points short, and wrapped text is hidden.
+  return size.w + 12
+end
+
 -- Widens the pill, keeping it centred, so its text fits on one line.
 local function fitPill(text)
-  local size = hs.drawing.getTextDrawingSize(text, { font = "Menlo", size = 15 })
   local textFrame = pill[3].frame
-  -- The measured width can be a few points short, and wrapped text is hidden.
-  local extra = math.max(0, size.w + 12 - textFrame.w)
+  local extra = math.max(0, textWidth(text) - textFrame.w)
   if extra == 0 then
     return
   end
@@ -326,6 +331,28 @@ function obj:pasteAgain()
   end
   paste(lastText, false)
   return self
+end
+
+--- Zeg:status() -> table
+--- Method
+--- Describes the current dictation, for checking the Spoon from a script.
+---
+--- Returns:
+---  * A table with `state` ("idle", "recording" or "stopping"),
+---    `cancelled` (whether Escape cancelled the last dictation)
+---    and, while the pill shows, `pill`: its `text`, its dot's `colour`
+---    ("grey" or "red") and `fits` (whether the text fits on one line).
+function obj:status()
+  local status = { state = state, cancelled = cancelled }
+  if pill ~= nil then
+    local text = pill[3].text
+    status.pill = {
+      text = text,
+      colour = pill[2].fillColor.red == pill[2].fillColor.green and "grey" or "red",
+      fits = textWidth(text) <= pill[3].frame.w,
+    }
+  end
+  return status
 end
 
 --- Zeg:bindHotkeys(mapping)

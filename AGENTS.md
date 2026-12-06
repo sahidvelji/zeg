@@ -28,9 +28,17 @@ configured by their `#MISE` comments.
   CI has no microphone, so check `zeg listen` changes by hand:
   run it, speak a made-up sentence, and stop it with Ctrl-C.
 - `Zeg.spoon`: the Hammerspoon Spoon, kept to running zeg and pasting.
-  Linted with selene and stylua; it has no automated tests,
-  so check changes by hand with Hammerspoon,
-  dictating a made-up sentence into a text editor.
+  Linted with selene and stylua; it has no tests in CI,
+  so check changes with `mise run spoon-check`.
+  It loads the working tree's Spoon into Hammerspoon,
+  dictates made-up sentences into TextEdit with `say`,
+  presses Escape through System Events,
+  and puts the installed Spoon back when it exits.
+  It needs Hammerspoon running with `hs.ipc`,
+  audible speakers and a quiet room;
+  its output is kept in `$TMPDIR/zeg-spoon-check.txt`.
+  Add a step when the Spoon gains a behaviour,
+  reading its state through `spoon.Zeg:status()`.
 
 ## Testing
 
