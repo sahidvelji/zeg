@@ -304,12 +304,12 @@ Saying "Thanks for the help. Sign off" then gives
 Write `\\` for a backslash and `\$` for a dollar sign;
 any other backslash is an error, like any other mistake in a rule file.
 
-## Using zeg with Claude Code
+## Using zeg with AI agents
 
 Dictated prompts can carry transcription errors,
 such as a misheard product name or the wrong homophone.
-To let Claude Code know, and to have it help with rules,
-add a note like this to `~/.claude/CLAUDE.md`:
+To let an AI coding agent know, and to have it help with rules,
+add a note like this to the instructions file it reads in every session:
 
 ```markdown
 ## Dictation
