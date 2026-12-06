@@ -17,8 +17,9 @@ and it keeps a detailed record of every dictation:
 each word's confidence and timing,
 the engine's alternative transcriptions,
 and which replacement rules changed what.
-That record is the groundwork for what's planned next:
-a corrections file, an agent skill for reviewing dictations,
+Corrections to it go in a separate file (see [Corrections](#corrections)).
+That is the groundwork for what's planned next:
+an agent skill for reviewing dictations,
 and accuracy reports that show which rules and engines are working.
 
 For everyday dictation I personally prefer [Wispr Flow](https://wisprflow.ai).
@@ -47,6 +48,9 @@ Early development.
   the locale and microphones used,
   and whether voice processing was on throughout,
   and `zeg finish` keeps them in history.
+- `zeg correct <id>`: records what a dictation in history should have said,
+  reading `heard<TAB>meant` changes from stdin
+  (see [Corrections](#corrections)).
 - `zeg check`: loads the config and rule files the way `zeg finish` does,
   printing nothing if they load,
   or the first mistake and exit status 1 if not.
@@ -176,6 +180,7 @@ Every setting is optional; these are the defaults:
 locale = "en-CA"  # BCP 47 tag; an unsupported locale is an error
 replacements = ["replacements.tsv"]  # rule files, applied in order
 history = "~/.local/share/zeg/history.jsonl"
+corrections = "~/.local/share/zeg/corrections.jsonl"
 voice_processing = true
 microphones = []  # in order of preference; empty: the system default input
 ```
@@ -319,6 +324,38 @@ To copy an older dictation, pick it from the newest down
 ```sh
 tail -r ~/.local/share/zeg/history.jsonl | jq -r .final | fzf | pbcopy
 ```
+
+## Corrections
+
+The corrections file records what dictations should have said,
+one JSON object per line, keyed by the history record's `id`.
+Each record keeps the corrected text,
+the changes as `[heard, meant]` pairs,
+and what made the correction.
+History itself is never changed.
+When a dictation has several corrections,
+the latest replaces the earlier ones entirely,
+so a follow-up correction must repeat every change it still wants.
+[`schemas/correction-record.schema.json`](schemas/correction-record.schema.json)
+describes one record.
+
+`zeg correct` appends a correction,
+reading one `heard<TAB>meant` change per line from stdin,
+and prints nothing on success.
+Each heard text must appear in the dictation's final text as whole words,
+with the same case,
+and every occurrence is replaced in one pass,
+so `cat` changes "the cat" but not "the catalog".
+No two heard texts may be the same or overlap.
+
+```sh
+printf 'far gate\tFargate\n' | zeg correct 0190b5d2-0000-7000-8000-000000000000
+```
+
+Empty input records that the dictation was right.
+The review skill writes corrections with `--source review`;
+by hand, the source is `manual`.
+Like history, the file is created readable by you alone.
 
 ## Building
 

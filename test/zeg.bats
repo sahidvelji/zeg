@@ -13,7 +13,13 @@ setup() {
   export HOME="$BATS_TEST_TMPDIR"
   export XDG_CONFIG_HOME="$BATS_TEST_TMPDIR/config" XDG_DATA_HOME="$BATS_TEST_TMPDIR/data"
   printf 'dynamo db\tDynamoDB\n' >rules.tsv
-  printf 'replacements = ["rules.tsv"]\nhistory = "history.jsonl"\n' >config.toml
+  printf 'replacements = ["rules.tsv"]\nhistory = "history.jsonl"\ncorrections = "corrections.jsonl"\n' >config.toml
+}
+
+# Dictates a made-up line through zeg finish and prints its history id.
+dictate() {
+  "$zeg" finish --config config.toml <<<"$1" >/dev/null
+  jq --raw-output .id <<<"$(tail --lines=1 history.jsonl)"
 }
 
 # Passes if the jq filter is true for the newest history record,
@@ -178,6 +184,61 @@ EOF
 EOF
   newest_record_matches '.locale == "en-CA" and .microphones == ["Made-up Mic"] and .voice_processing == false'
   newest_record_matches '.segments.speechtranscriber == [{end: 1.2, start: 0, words: [{confidence: 0.9, end: 1.2, start: 0, text: "I use dynamo db."}]}]'
+}
+
+@test "zeg correct appends a correction record silently" {
+  id="$(dictate 'Ship the far gate task to far gate.')"
+  run --separate-stderr "$zeg" correct --config config.toml --source review "$id" \
+    <<<$'far gate\tFargate\n\ntask\tjob'
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [ -z "$stderr" ]
+  # shellcheck disable=SC2016 # $id and $version are jq variables.
+  jq --exit-status --arg id "$id" --arg version "$("$zeg" --version)" \
+    '.id == $id and .corrected == "Ship the Fargate job to Fargate."
+      and .changes == [["far gate", "Fargate"], ["task", "job"]] and .source == "review"
+      and .zeg_version == $version and (.ts | test("^[0-9]{4}-"))' corrections.jsonl
+}
+
+@test "zeg correct records a reviewed dictation with no changes" {
+  id="$(dictate 'A made-up line.')"
+  "$zeg" correct --config config.toml "$id" </dev/null
+  jq --exit-status '.corrected == "A made-up line." and .changes == [] and .source == "manual"' \
+    corrections.jsonl
+}
+
+@test "zeg correct fails on an unknown id" {
+  dictate 'A made-up line.' >/dev/null
+  run --separate-stderr "$zeg" correct --config config.toml 0190b5d2-0000-7000-8000-000000000000 \
+    </dev/null
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"no history record has the id 0190b5d2-0000-7000-8000-000000000000"* ]]
+  [ ! -e corrections.jsonl ]
+}
+
+@test "zeg correct fails on a broken history line before the record, naming the line" {
+  echo 'not json' >history.jsonl
+  id="$(dictate 'A made-up line.')"
+  run --separate-stderr "$zeg" correct --config config.toml "$id" </dev/null
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"history.jsonl:1: not a history record"* ]]
+  [ ! -e corrections.jsonl ]
+}
+
+@test "zeg correct fails on text not in the final text" {
+  id="$(dictate 'A made-up line.')"
+  run --separate-stderr "$zeg" correct --config config.toml "$id" <<<$'made-Up\tmade-up'
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *'"made-Up" is not in the final text'* ]]
+  [ ! -e corrections.jsonl ]
+}
+
+@test "zeg correct fails on a line without exactly one tab, naming the line" {
+  id="$(dictate 'A made-up line.')"
+  run --separate-stderr "$zeg" correct --config config.toml "$id" <<<$'made-up\tinvented\nline'
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"line 2: expected heard<TAB>meant"* ]]
+  [ ! -e corrections.jsonl ]
 }
 
 @test "zeg check prints nothing when the config and rules load" {

@@ -49,7 +49,9 @@ private func expectTypes(of object: [String: Any], match schema: [String: Any]) 
   @Test func rejectsUserHomePathsLikeZeg() throws {
     let properties = try properties(schema("config.schema.json"))
     let items = try #require(properties["replacements"]?["items"] as? [String: Any])
-    for property in [items, try #require(properties["history"])] {
+    for property in [
+      items, try #require(properties["history"]), try #require(properties["corrections"]),
+    ] {
       let not = try #require(property["not"] as? [String: Any])
       let pattern = try Regex(try #require(not["pattern"] as? String))
       #expect(try pattern.firstMatch(in: "~someone/rules.tsv") != nil)
@@ -173,5 +175,45 @@ private func expectTypes(of object: [String: Any], match schema: [String: Any]) 
   @Test func allowsFieldsAddedLater() throws {
     // Readers of old records must accept new fields, so the schema can't forbid them.
     #expect(try schema("history-record.schema.json")["additionalProperties"] == nil)
+  }
+}
+
+@Suite struct CorrectionRecordSchemaTests {
+  private func record() throws -> [String: Any] {
+    let line = try CorrectionRecord(
+      id: makeUUIDv7(), final: "Deploy it to far gate.",
+      changes: [Change(heard: "far gate", meant: "Fargate")], source: .manual,
+      platform: testPlatform
+    ).jsonLine()
+    return try #require(JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])
+  }
+
+  @Test func describesAndRequiresEveryField() throws {
+    let schema = try schema("correction-record.schema.json")
+    let fields = CorrectionRecord.CodingKeys.allCases.map(\.rawValue)
+    #expect(Set(try properties(schema).keys) == Set(fields))
+    #expect(Set(try #require(schema["required"] as? [String])) == Set(fields))
+    #expect(Set(try record().keys) == Set(fields))
+  }
+
+  @Test func typesEachFieldAsZegWritesIt() throws {
+    try expectTypes(of: record(), match: schema("correction-record.schema.json"))
+    let changes = try #require(try record()["changes"] as? [[String]])
+    #expect(changes == [["far gate", "Fargate"]])
+  }
+
+  @Test func listsEverySource() throws {
+    let source = try #require(try properties(schema("correction-record.schema.json"))["source"])
+    #expect(source["enum"] as? [String] == CorrectionSource.allCases.map(\.rawValue))
+  }
+
+  @Test func matchesTheHistoryIds() throws {
+    let correction = try #require(try properties(schema("correction-record.schema.json"))["id"])
+    let history = try #require(try properties(schema("history-record.schema.json"))["id"])
+    #expect(correction["pattern"] as? String == history["pattern"] as? String)
+  }
+
+  @Test func allowsFieldsAddedLater() throws {
+    #expect(try schema("correction-record.schema.json")["additionalProperties"] == nil)
   }
 }

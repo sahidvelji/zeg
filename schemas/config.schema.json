@@ -37,6 +37,15 @@
       },
       "default": "~/.local/share/zeg/history.jsonl"
     },
+    "corrections": {
+      "description": "The corrections file zeg correct appends to. The path is absolute, starts with ~/ for the home directory, or is relative to the config file's directory; ~user paths are not supported. It must name a file, not a directory ending in /. Default: $XDG_DATA_HOME/zeg/corrections.jsonl (~/.local/share/zeg/corrections.jsonl).",
+      "type": "string",
+      "pattern": "[^/]$",
+      "not": {
+        "pattern": "^~[^/]"
+      },
+      "default": "~/.local/share/zeg/corrections.jsonl"
+    },
     "voice_processing": {
       "description": "Whether zeg listen cleans up the microphone signal with Apple's voice processing. It reduces echo and noise and keeps the microphone usable while a video call processes it too, but recording starts about half a second later.",
       "type": "boolean",
