@@ -20,8 +20,10 @@ tombi = "1.11.4"
 typos = "1.53.0"
 
 # zeg only runs on Apple silicon Macs, locally and in CI.
+# Renovate runs on linux-x64 and locks its own platform when it bumps a tool,
+# so the lock carries linux-x64 too and installs leave it unchanged.
 [settings]
-lockfile_platforms = ["macos-arm64"]
+lockfile_platforms = ["linux-x64", "macos-arm64"]
 
 [tasks.lint]
 description = "Run every linter in hk.pkl over the whole repo"
