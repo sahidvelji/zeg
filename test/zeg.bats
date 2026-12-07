@@ -76,6 +76,13 @@ completion_offers_every_subcommand() {
   [[ "$stderr" == *"--app needs --finish"* ]]
 }
 
+@test "zeg listen refuses an engine the Spoon drives" {
+  printf 'engine = "devin"\n' >config.toml
+  run --separate-stderr "$zeg" listen --config config.toml
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *'engine = "devin"'* ]]
+}
+
 @test "zeg finish applies rules and prints no trailing newline" {
   "$zeg" finish --config config.toml --app com.example.editor \
     <<<'I use dynamo db daily.' >out
@@ -157,6 +164,17 @@ completion_offers_every_subcommand() {
   [[ "$stderr" == *"~user paths are not supported"* ]]
 }
 
+@test "zeg finish records the engine given for plain text" {
+  "$zeg" finish --config config.toml --engine devin <<<"I use dynamo db."
+  newest_record_matches '.primary == "devin" and .outputs == {devin: "I use dynamo db."}'
+}
+
+@test "zeg finish rejects --engine with --json" {
+  run --separate-stderr "$zeg" finish --config config.toml --engine devin --json </dev/null
+  [ "$status" -eq 64 ]
+  [[ "$stderr" == *"--engine and --json can't be used together"* ]]
+}
+
 @test "zeg finish --json applies rules to the transcript text" {
   "$zeg" finish --json --config config.toml >out <<'EOF'
 {"engine":"speechtranscriber","locale":"en-CA","microphones":["Made-up Mic"],"segments":[{"end":1.2,"start":0,"words":[{"confidence":0.9,"end":1.2,"start":0,"text":"I use dynamo db."}]}],"text":"I use dynamo db.","voice_processing":false}
@@ -199,6 +217,29 @@ EOF
   run --separate-stderr "$zeg" check --config config.toml
   [ "$status" -eq 1 ]
   [[ "$stderr" == *'unknown key "bogus"'* ]]
+}
+
+@test "zeg config get prints a setting after defaults" {
+  run --separate-stderr "$zeg" config get engine --config config.toml
+  [ "$status" -eq 0 ]
+  [ "$output" = speechtranscriber ]
+  printf 'engine = "devin"\n' >config.toml
+  run --separate-stderr "$zeg" config get engine --config config.toml
+  [ "$output" = devin ]
+}
+
+@test "zeg config get fails on a mistake in the config" {
+  printf 'engine = "devn"\n' >config.toml
+  run --separate-stderr "$zeg" config get engine --config config.toml
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+  [[ "$stderr" == *'unknown engine "devn"'* ]]
+}
+
+@test "zeg config get rejects an unknown key" {
+  run --separate-stderr "$zeg" config get bogus --config config.toml
+  [ "$status" -eq 64 ]
+  [[ "$stderr" == *'Unknown key "bogus"'* ]]
 }
 
 @test "zsh completion script parses and offers every subcommand" {

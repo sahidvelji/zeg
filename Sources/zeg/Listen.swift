@@ -28,6 +28,9 @@ struct Listen: AsyncParsableCommand {
       If a rule file has a mistake, zeg prints the text unchanged, saves nothing, \
       and exits with an error.
 
+      zeg listen records only when the engine setting is speechtranscriber, the \
+      default; other engines are driven by the Hammerspoon Spoon.
+
       With the microphones setting, zeg first makes the first of those devices that \
       is available the system default input; if none is, zeg warns and records from \
       the default.
@@ -101,10 +104,13 @@ struct Listen: AsyncParsableCommand {
     let parentWatch = Self.exitWhenParentExits()
     defer { parentWatch.cancel() }
 
+    let config = try options.load()
+    guard config.engine == .speechTranscriber else {
+      throw ListenError.engineDrivenBySpoon(config.engine.rawValue)
+    }
     guard SpeechTranscriber.isAvailable else {
       throw ListenError.speechTranscriberUnavailable
     }
-    let config = try options.load()
     let locale = try await Self.supportedLocale(for: Locale(identifier: locale ?? config.locale))
 
     // Only a few locales can be reserved at once; free the others for this one.
@@ -195,7 +201,7 @@ struct Listen: AsyncParsableCommand {
     stopTimeout.cancel()
 
     let transcript = builder.transcript(
-      engine: HistoryRecord.speechTranscriber, locale: tag, microphones: capture.deviceNames,
+      engine: Engine.speechTranscriber.rawValue, locale: tag, microphones: capture.deviceNames,
       voiceProcessing: capture.allAudioVoiceProcessed)
     if json, let transcript {
       // The builder keeps only finite numbers, so encoding can't fail.
@@ -375,11 +381,17 @@ enum ListenError: Error, LocalizedError {
   case unsupportedLocale(String)
   case noCompatibleAudioFormat
   case microphoneUnavailable
+  case engineDrivenBySpoon(String)
 
   var errorDescription: String? {
     switch self {
     case .speechTranscriberUnavailable:
       "SpeechTranscriber is not available on this Mac."
+    case .engineDrivenBySpoon(let engine):
+      """
+      The config sets engine = "\(engine)", which the Hammerspoon Spoon drives; \
+      zeg listen records only with speechtranscriber.
+      """
     case .unsupportedLocale(let tag):
       "\(tag) is not supported for transcription."
     case .noCompatibleAudioFormat:

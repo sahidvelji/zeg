@@ -27,6 +27,7 @@ package struct ConfigError: Error, Equatable, CustomStringConvertible {
 /// history = "~/.local/share/zeg/history.jsonl"
 /// voice_processing = true
 /// microphones = ["Made-up USB Microphone", "MacBook Air Microphone"]
+/// engine = "speechtranscriber"
 /// ```
 ///
 /// Relative paths are relative to the config file's directory, and `~` is the home directory.
@@ -45,21 +46,38 @@ package struct Config: Equatable, Sendable {
   /// `zeg listen` makes the first one available the system default before recording.
   /// Empty to record from the default as it is.
   package var microphones: [String]
+  /// The engine that transcribes a dictation.
+  package var engine: Engine
 
   /// The settings a config file may contain.
   package static let keys = [
-    "locale", "replacements", "history", "voice_processing", "microphones",
+    "locale", "replacements", "history", "voice_processing", "microphones", "engine",
   ]
 
   package init(
     locale: String, replacements: [String], history: String, voiceProcessing: Bool = true,
-    microphones: [String] = []
+    microphones: [String] = [], engine: Engine = .speechTranscriber
   ) {
     self.locale = locale
     self.replacements = replacements
     self.history = history
     self.voiceProcessing = voiceProcessing
     self.microphones = microphones
+    self.engine = engine
+  }
+
+  /// The value of the setting `key`, one of ``keys``, after defaults:
+  /// each element of a list on its own line, and paths resolved.
+  package func value(of key: String) -> String? {
+    switch key {
+    case "locale": locale
+    case "replacements": replacements.joined(separator: "\n")
+    case "history": history
+    case "voice_processing": String(voiceProcessing)
+    case "microphones": microphones.joined(separator: "\n")
+    case "engine": engine.rawValue
+    default: nil
+    }
   }
 
   /// Loads the config file at `path`, or the default file if `path` is nil,
@@ -191,6 +209,19 @@ package struct Config: Equatable, Sendable {
     {
       config.microphones = microphones
     }
+    if let engine = try setting(
+      "engine", typeError: "engine must be a string",
+      {
+        let name = try table.string(forKey: "engine")
+        guard let engine = Engine(rawValue: name) else {
+          let names = Engine.allCases.map(\.rawValue).joined(separator: ", ")
+          throw fail("unknown engine \"\(name)\"; expected \(names)")
+        }
+        return engine
+      })
+    {
+      config.engine = engine
+    }
     return config
   }
 
@@ -226,6 +257,14 @@ package struct Config: Equatable, Sendable {
     }
     return try RuleSet(files: files)
   }
+}
+
+/// An engine that turns speech into text, named as the config and history name it.
+package enum Engine: String, CaseIterable, Sendable {
+  /// Apple's SpeechTranscriber, which `zeg listen` runs.
+  case speechTranscriber = "speechtranscriber"
+  /// The Devin desktop app's dictation, which the Spoon drives.
+  case devin
 }
 
 /// zeg's directories, following the XDG base directory specification.

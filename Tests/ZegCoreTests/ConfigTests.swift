@@ -70,7 +70,7 @@ private func write(_ contents: String, to path: String) throws {
         path: "/c/config.toml",
         reason: """
           unknown key "replacement"; expected locale, replacements, history, voice_processing, \
-          microphones
+          microphones, engine
           """
       )
     ) {
@@ -90,6 +90,8 @@ private func write(_ contents: String, to path: String) throws {
     ("microphones = \"Mic\"", "microphones must be an array of strings"),
     ("microphones = [1]", "microphones must be an array of strings"),
     ("microphones = [\"\"]", "microphones must not contain an empty name"),
+    ("engine = 1", "engine must be a string"),
+    ("engine = \"Devin\"", "unknown engine \"Devin\"; expected speechtranscriber, devin"),
   ])
   func explainsValuesOfTheWrongType(text: String, reason: String) {
     #expect(throws: ConfigError(path: "/c/config.toml", reason: reason)) {
@@ -110,6 +112,27 @@ private func write(_ contents: String, to path: String) throws {
       #"microphones = ["Made-up USB Microphone", "MacBook Air Microphone"]"#,
       path: "/c/config.toml", environment: ["HOME": "/h"])
     #expect(config.microphones == ["Made-up USB Microphone", "MacBook Air Microphone"])
+  }
+
+  @Test func readsTheEngine() throws {
+    #expect(Config.defaults(environment: ["HOME": "/h"]).engine == .speechTranscriber)
+    let config = try Config.parse(
+      #"engine = "devin""#, path: "/c/config.toml", environment: ["HOME": "/h"])
+    #expect(config.engine == .devin)
+  }
+
+  @Test func givesEachSettingsValue() throws {
+    let config = try Config.parse(
+      """
+      replacements = ["a.tsv", "b.tsv"]
+      voice_processing = false
+      """,
+      path: "/c/config.toml", environment: ["HOME": "/h"])
+    #expect(config.value(of: "engine") == "speechtranscriber")
+    #expect(config.value(of: "replacements") == "/c/a.tsv\n/c/b.tsv")
+    #expect(config.value(of: "voice_processing") == "false")
+    #expect(config.value(of: "microphones") == "")
+    #expect(Config.keys.allSatisfy { config.value(of: $0) != nil })
   }
 
   @Test func rejectsInvalidTOML() {

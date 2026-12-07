@@ -67,6 +67,12 @@ private func expectTypes(of object: [String: Any], match schema: [String: Any]) 
     let property = try #require(try properties(schema("config.schema.json"))["voice_processing"])
     #expect(property["default"] as? Bool == Config.defaults(environment: [:]).voiceProcessing)
   }
+
+  @Test func listsEveryEngineAndTheDefault() throws {
+    let property = try #require(try properties(schema("config.schema.json"))["engine"])
+    #expect(property["enum"] as? [String] == Engine.allCases.map(\.rawValue))
+    #expect(property["default"] as? String == Config.defaults(environment: [:]).engine.rawValue)
+  }
 }
 
 @Suite struct HistoryRecordSchemaTests {

@@ -56,6 +56,15 @@
           "MacBook Air Microphone"
         ]
       ]
+    },
+    "engine": {
+      "description": "The engine that transcribes a dictation. speechtranscriber is Apple's on-device engine, which zeg listen runs. devin is the Devin desktop app's dictation, which the Hammerspoon Spoon drives; zeg listen refuses to record with it.",
+      "type": "string",
+      "enum": [
+        "speechtranscriber",
+        "devin"
+      ],
+      "default": "speechtranscriber"
     }
   }
 }
