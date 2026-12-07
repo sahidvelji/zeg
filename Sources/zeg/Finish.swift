@@ -18,6 +18,9 @@ struct Finish: AsyncParsableCommand {
       also keeps the locale, microphones, whether voice processing was on \
       throughout, every word's confidence and timing, and the engine's alternative transcriptions. Input that isn't `zeg listen --json` \
       output is an error.
+
+      Without --json, the history record says the text came from --engine, or the \
+      engine setting by default; with --json, the transcript names the engine.
       """
   )
 
@@ -29,6 +32,9 @@ struct Finish: AsyncParsableCommand {
   @Flag(help: "Read the output of `zeg listen --json` instead of plain text.")
   var json = false
 
+  @Option(help: "The engine that made the plain text, saved in history; defaults to the config's.")
+  var engine: Engine?
+
   @Option(help: "The bundle id of the app the text is for, saved in history unless empty.")
   var app: String?
 
@@ -37,6 +43,9 @@ struct Finish: AsyncParsableCommand {
   var duration: Double?
 
   func validate() throws {
+    if json, engine != nil {
+      throw ValidationError("--engine and --json can't be used together.")
+    }
     if let duration, !duration.isFinite || duration < 0 {
       throw ValidationError("--duration must be a finite number of seconds, zero or more.")
     }
@@ -51,8 +60,10 @@ struct Finish: AsyncParsableCommand {
     let input = String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self)
     let rules: RuleSet
     let historyPath: String
+    let configEngine: Engine
     do {
       let config = try options.load()
+      configEngine = config.engine
       rules = try config.loadRules()
       historyPath =
         try history.map {
@@ -67,6 +78,7 @@ struct Finish: AsyncParsableCommand {
     let result = try ZegCore.finish(
       input: input,
       json: json,
+      engine: engine ?? configEngine,
       rules: rules,
       historyPath: historyPath,
       app: app,
@@ -77,5 +89,4 @@ struct Finish: AsyncParsableCommand {
     }
     if let output = result.output { printText(output) }
   }
-
 }

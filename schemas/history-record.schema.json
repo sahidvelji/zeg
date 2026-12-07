@@ -33,7 +33,8 @@
       "description": "The engine whose text was used; a key of outputs.",
       "type": "string",
       "examples": [
-        "speechtranscriber"
+        "speechtranscriber",
+        "devin"
       ]
     },
     "outputs": {

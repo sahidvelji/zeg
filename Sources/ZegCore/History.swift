@@ -50,14 +50,13 @@ package struct HistoryRecord: Codable, Equatable, Sendable {
     case macOSBuild = "macos_build"
   }
 
-  /// The engine `zeg listen` uses.
-  package static let speechTranscriber = "speechtranscriber"
-
   /// Applies `rules` to the primary engine's raw text and builds the record,
-  /// taking the engine, locale, microphones, voice processing and segments from `transcript` when given.
+  /// taking the engine, locale, microphones, voice processing and segments from `transcript` when given,
+  /// and the engine from `engine` otherwise.
   package init(
     raw: String,
     transcript: Transcript? = nil,
+    engine: Engine = .speechTranscriber,
     rules: RuleSet,
     app: String? = nil,
     durationSeconds: Double? = nil,
@@ -71,7 +70,7 @@ package struct HistoryRecord: Codable, Equatable, Sendable {
     formatter.timeZone = timeZone
     self.id = id
     ts = formatter.string(from: date)
-    primary = transcript?.engine ?? Self.speechTranscriber
+    primary = transcript?.engine ?? engine.rawValue
     outputs = [primary: raw]
     final = result.text
     self.app = app

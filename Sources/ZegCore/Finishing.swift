@@ -31,11 +31,12 @@ package func unchangedText(of input: String, json: Bool = false) -> String {
 /// Applies `rules` to `input`, appends a history record, and returns the text.
 ///
 /// When `json` is true, `input` is what `zeg listen --json` printed,
-/// and anything else throws ``InvalidTranscript``.
+/// and anything else throws ``InvalidTranscript``; otherwise `engine` made the text.
 /// A history file that can't be written is a warning, so the text is still returned.
 package func finish(
   input: String,
   json: Bool = false,
+  engine: Engine = .speechTranscriber,
   rules: RuleSet,
   historyPath: String,
   app: String? = nil,
@@ -54,16 +55,18 @@ package func finish(
     text = transcript?.text ?? input
   }
   return finish(
-    text: text, transcript: transcript, rules: rules, historyPath: historyPath, app: app,
+    text: text, transcript: transcript, engine: engine, rules: rules, historyPath: historyPath,
+    app: app,
     durationSeconds: durationSeconds, platform: platform, date: date)
 }
 
 /// Applies `rules` to `text`, appends a history record that keeps what `transcript` says
-/// about how the text was heard, and returns the text.
+/// about how the text was heard, or else that `engine` made it, and returns the text.
 /// A history file that can't be written is a warning, so the text is still returned.
 package func finish(
   text: String,
   transcript: Transcript?,
+  engine: Engine = .speechTranscriber,
   rules: RuleSet,
   historyPath: String,
   app: String? = nil,
@@ -78,6 +81,7 @@ package func finish(
   let record = HistoryRecord(
     raw: raw,
     transcript: transcript,
+    engine: engine,
     rules: rules,
     app: app?.isEmpty == false ? app : nil,
     // Records -0.0 as 0.

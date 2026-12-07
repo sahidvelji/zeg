@@ -47,10 +47,15 @@ Early development.
   the locale and microphones used,
   and whether voice processing was on throughout,
   and `zeg finish` keeps them in history.
+  Without `--json`, `--engine` names the engine that made the text,
+  defaulting to the `engine` setting.
 - `zeg check`: loads the config and rule files the way `zeg finish` does,
   printing nothing if they load,
   or the first mistake and exit status 1 if not.
   Run it after editing a rule file.
+- `zeg config get <key>`: prints a setting after defaults,
+  such as `zeg config get engine`,
+  or the config's first mistake and exit status 1.
 - `Zeg.spoon`: a [Hammerspoon](https://www.hammerspoon.org) Spoon
   whose hotkey starts and stops a dictation and pastes the text
   (see [Hammerspoon](#hammerspoon)).
@@ -195,6 +200,7 @@ replacements = ["replacements.tsv"]  # rule files, applied in order
 history = "~/.local/share/zeg/history.jsonl"
 voice_processing = true
 microphones = []  # in order of preference; empty: the system default input
+engine = "speechtranscriber"
 ```
 
 Relative paths are relative to the config file's directory,
@@ -232,6 +238,12 @@ The check happens only as recording starts:
 if the default input changes during a dictation,
 such as when headphones connect, zeg follows it without a warning,
 and the history record lists every microphone used.
+
+`engine` picks what transcribes a dictation:
+`speechtranscriber`, Apple's on-device engine, which `zeg listen` runs,
+or `devin`, the Devin desktop app's dictation, which the Spoon drives.
+`zeg listen` refuses to record when `engine` is `devin`,
+and `zeg config get engine` prints the setting in effect.
 
 A mistake in the config or a rule file,
 such as an unknown key, a value of the wrong type or a line without a tab,

@@ -99,6 +99,18 @@ import ZegCore
     #expect(record.segments.map { Array($0.keys) } == ["dictationtranscriber"])
   }
 
+  @Test func recordsTheEngineGivenForPlainText() throws {
+    let (config, history) = try setUp()
+    _ = try finish(
+      input: "I use dynamo db.", engine: .devin, rules: try config.loadRules(),
+      historyPath: history)
+    let record = try onlyRecord(history)
+    #expect(record.primary == "devin")
+    #expect(record.outputs == ["devin": "I use dynamo db."])
+    #expect(record.final == "I use DynamoDB.")
+    #expect(record.segments == nil)
+  }
+
   @Test(arguments: [
     "I use dynamo db.", #"{"text":"I use dynamo db.","engine":"speechtranscriber"}"#,
   ])
