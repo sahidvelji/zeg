@@ -169,6 +169,12 @@ completion_offers_every_subcommand() {
   newest_record_matches '.primary == "devin" and .outputs == {devin: "I use dynamo db."}'
 }
 
+@test "zeg finish defaults to the configured engine" {
+  printf 'engine = "devin"\nhistory = "history.jsonl"\n' >config.toml
+  "$zeg" finish --config config.toml <<<"I use dynamo db."
+  newest_record_matches '.primary == "devin"'
+}
+
 @test "zeg finish rejects --engine with --json" {
   run --separate-stderr "$zeg" finish --config config.toml --engine devin --json </dev/null
   [ "$status" -eq 64 ]

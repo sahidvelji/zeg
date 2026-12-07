@@ -47,10 +47,15 @@ Early development.
   the locale and microphones used,
   and whether voice processing was on throughout,
   and `zeg finish` keeps them in history.
+  Without `--json`, `--engine` names the engine that made the text,
+  defaulting to the `engine` setting.
 - `zeg check`: loads the config and rule files the way `zeg finish` does,
   printing nothing if they load,
   or the first mistake and exit status 1 if not.
   Run it after editing a rule file.
+- `zeg config get <key>`: prints a setting after defaults,
+  such as `zeg config get engine`,
+  or the config's first mistake and exit status 1.
 - `Zeg.spoon`: a [Hammerspoon](https://www.hammerspoon.org) Spoon
   whose hotkey starts and stops a dictation and pastes the text
   (see [Hammerspoon](#hammerspoon)).

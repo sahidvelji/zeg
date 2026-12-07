@@ -18,3 +18,5 @@ struct ConfigOptions: ParsableArguments {
     try Config.load(path: config, environment: ProcessInfo.processInfo.environment)
   }
 }
+
+extension Engine: ExpressibleByArgument {}
