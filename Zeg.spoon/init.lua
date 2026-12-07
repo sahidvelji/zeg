@@ -442,8 +442,9 @@ local function finishDevin(text, duration)
       restoreClipboard()
     end
   end, arguments)
-  -- Without a streaming callback, hs.task closes stdin once this is written;
-  -- closing it ourselves can cut the text off before zeg reads any of it.
+  -- Queue the text before start: on a task without a streaming callback,
+  -- start closes stdin when no input is queued, and hs.task closes it
+  -- itself once the text is written.
   task:setInput(text)
   if not task:start() then
     task = nil
