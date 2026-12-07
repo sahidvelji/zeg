@@ -343,11 +343,12 @@ end
 
 -- Devin's dictation: the key that starts and stops it, how long it records
 -- before stopping by itself, how long its last words take to arrive after
--- that, and how long to wait for its text once stopped.
+-- that, and how long to wait for its text once stopped: transcribing a
+-- full minute of speech can take well over 15 seconds.
 local devinToggle = { { "cmd", "shift" }, "m" }
 local devinLimit = 60
 local devinGrace = 1
-local devinTextTimeout = 15
+local devinTextTimeout = 90
 -- The timer of the step in progress: waiting for Devin to come to the
 -- front, for the recording limit, or for Devin's text.
 local devinTimer = nil
@@ -399,12 +400,13 @@ local function endDevin()
   end
 end
 
--- Brings Devin to the front, then calls onFront once it has stayed there
--- with a window for 0.1 seconds, so a window still opening gets the keys.
--- Shows an error and ends the dictation if that takes over 5 seconds.
+-- Opens or activates Devin, waiting up to 3 seconds for its first window
+-- when it has to launch, then calls onFront once Devin has stayed in front
+-- with a window for 0.1 seconds. Shows an error and ends the dictation if
+-- Devin can't open or isn't in front within 5 seconds.
 local function focusDevin(onFront)
   stopDevinTimer()
-  if not hs.application.launchOrFocus(obj.devinApp) then
+  if hs.application.open(obj.devinApp, 3, true) == nil then
     endDevin()
     showError("can't open " .. obj.devinApp .. "; set spoon.Zeg.devinApp")
     return

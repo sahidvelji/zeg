@@ -128,7 +128,7 @@ Devin stops recording by itself after 60 seconds,
 so the pill counts down over the last 10,
 and the Spoon collects the text when the time runs out.
 Escape while recording stops Devin and saves nothing.
-If Devin returns no text within 15 seconds,
+If Devin returns no text within 90 seconds,
 the Spoon says so;
 set `engine` back to `speechtranscriber` to dictate on this Mac.
 Set `spoon.Zeg.devinApp` if the app has another name.
