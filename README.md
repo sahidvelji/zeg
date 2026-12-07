@@ -108,6 +108,29 @@ Once you've stopped,
 zeg may already have saved the dictation to history.
 If zeg heard no speech, the Spoon says so instead of pasting.
 
+With `engine = "devin"` in the config,
+the hotkey drives the Devin desktop app's dictation instead,
+which runs on Devin's servers.
+The Spoon brings Devin to the front, clears its input
+and presses Devin's Cmd-Shift-M,
+then turns the pill red;
+the second press stops Devin.
+It copies Devin's text out of its input with Cmd-A and Cmd-C,
+clears the input,
+and passes the text through `zeg finish --engine devin`,
+so replacement rules, history and pasting work as before,
+and the clipboard is put back afterwards.
+Devin stops recording by itself after 60 seconds,
+so the pill counts down over the last 10,
+and the Spoon collects the text when the time runs out.
+Escape while recording stops Devin and saves nothing.
+If Devin returns no text within 15 seconds,
+the Spoon says so;
+set `engine` back to `speechtranscriber` to dictate on this Mac.
+Set `spoon.Zeg.devinApp` if the app has another name.
+History gets only Devin's text,
+without the word timings and confidences `zeg listen` records.
+
 Each release carries `Zeg.spoon` beside the `zeg` binary.
 To have mise link it into Hammerspoon's Spoons folder
 whenever it installs or upgrades zeg,

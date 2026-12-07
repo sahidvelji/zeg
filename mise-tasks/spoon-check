@@ -300,15 +300,16 @@ without_keys() {
 
 # Throwaway configs: yours with voice processing off and without history
 # and replacement rules, which would change the text; history goes in $run.
+# The engine is left at speechtranscriber, the one this check dictates with.
 user_config="${XDG_CONFIG_HOME:-$HOME/.config}/zeg/config.toml"
 history="$run/history.jsonl"
 {
   if [ -f "$user_config" ]; then
     # From BlackHole, zeg must record from the default input.
     if [ "$audio" = blackhole ]; then
-      without_keys 'history|replacements|voice_processing|microphones' "$user_config"
+      without_keys 'history|replacements|voice_processing|engine|microphones' "$user_config"
     else
-      without_keys 'history|replacements|voice_processing' "$user_config"
+      without_keys 'history|replacements|voice_processing|engine' "$user_config"
     fi
   fi
   echo "history = \"$history\""
@@ -321,13 +322,12 @@ history="$run/history.jsonl"
 touch "$history"
 history_lines() { wc -l <"$history" | tr -d ' '; }
 
-# The Spoon runs this in place of zeg: it adds --config and execs zeg,
+# The Spoon runs this in place of zeg: it adds --config after the
+# subcommand's arguments, such as `config get engine`, and execs zeg,
 # so the Spoon's SIGINT and SIGTERM reach zeg itself.
 cat >"$run/zeg-wrapper" <<EOF
 #!/bin/sh
-command="\$1"
-shift
-exec "$zeg" "\$command" --config "$run/config.toml" "\$@"
+exec "$zeg" "\$@" --config "$run/config.toml"
 EOF
 chmod +x "$run/zeg-wrapper"
 
