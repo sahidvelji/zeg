@@ -3,8 +3,10 @@
 --- Dictation with zeg: a hotkey starts `zeg listen --finish`,
 --- and pressing it again stops it
 --- and pastes the text into the window that was focused at the start.
+--- With `engine = "devin"` in zeg's config, the hotkey drives the Devin
+--- desktop app's dictation instead and passes its text to `zeg finish`.
 ---
---- All the logic is in the zeg binary; this Spoon only runs it.
+--- All the logic is in the zeg binary; this Spoon only runs it and drives Devin.
 
 local obj = {}
 obj.__index = obj
@@ -21,13 +23,21 @@ obj.license = "MIT - https://opensource.org/licenses/MIT"
 --- If nil, the first dictation looks up `zeg` on the login shell's PATH.
 obj.binary = nil
 
+--- Zeg.devinApp
+--- Variable
+--- The name of the Devin desktop app, as the menu bar shows it, for `engine = "devin"`.
+obj.devinApp = "Devin"
+
 -- Errors also go to the Hammerspoon console, since an alert is gone in seconds.
 -- Only errors: the transcript is never logged.
 local log = hs.logger.new("Zeg")
 
--- "idle", "recording" or "stopping" (SIGINT sent, waiting for zeg listen
--- to finish the dictation and print it).
+-- "idle", "starting" (bringing Devin to the front), "recording" or
+-- "stopping" (SIGINT sent, waiting for zeg listen to finish the dictation
+-- and print it, or stopping Devin and collecting its text).
 local state = "idle"
+-- The engine of the current dictation: "speechtranscriber" or "devin".
+local engine = nil
 local task = nil
 local cancelled = false
 local window = nil
@@ -49,15 +59,19 @@ local function showError(message)
   hs.alert.show("zeg: " .. message, 5)
 end
 
--- Logs zeg's exit status and all of its stderr, and shows the stderr.
-local function showListenError(exitCode, stderr)
+-- Logs a zeg command's exit status and all of its stderr, and shows the stderr.
+local function showZegError(command, exitCode, stderr)
   local details = trim(stderr or "")
-  log.ef("zeg listen exited with status %d%s", exitCode, details ~= "" and (": " .. details) or "")
+  log.ef("zeg %s exited with status %d%s", command, exitCode, details ~= "" and (": " .. details) or "")
   local message = details:gsub("^zeg: ", "")
   if message == "" then
-    message = "listen failed with status " .. exitCode
+    message = command .. " failed with status " .. exitCode
   end
   hs.alert.show("zeg: " .. message, 5)
+end
+
+local function shellQuote(s)
+  return "'" .. s:gsub("'", "'\\''") .. "'"
 end
 
 local function binary()
@@ -106,12 +120,8 @@ local function setPillText(text)
   pill[3].text = text
 end
 
--- Shows the pill grey while zeg listen starts, then red with the time
--- since the microphone's audio began reaching the speech engine,
--- which zeg signals by creating the file at readyPath. The file names
--- the microphone recording when none of the configured ones is, and the
--- pill widens to warn with that name.
-local function showPill(readyPath)
+-- Shows the pill with a grey dot.
+local function createPill()
   local screen = hs.screen.mainScreen():frame()
   local width, height = 96, 32
   pill = hs.canvas.new({
@@ -143,6 +153,34 @@ local function showPill(readyPath)
   })
   dot = "grey"
   pill:show()
+end
+
+-- Turns the pill's dot red and shows the time since now, each second.
+-- With limit, the time counts down over the last 10 seconds before it.
+local function startClock(suffix, limit)
+  local startedAt = hs.timer.secondsSinceEpoch()
+  local function text()
+    local seconds = math.floor(hs.timer.secondsSinceEpoch() - startedAt)
+    local clock = string.format("%d:%02d", math.floor(seconds / 60), seconds % 60)
+    if limit ~= nil and limit - seconds <= 10 then
+      clock = clock .. string.format("  stops in %d", math.max(0, limit - seconds))
+    end
+    return clock .. suffix
+  end
+  setDot("red")
+  setPillText(text())
+  pillTimer = hs.timer.doEvery(1, function()
+    setPillText(text())
+  end)
+end
+
+-- Shows the pill grey while zeg listen starts, then red with the time
+-- since the microphone's audio began reaching the speech engine,
+-- which zeg signals by creating the file at readyPath. The file names
+-- the microphone recording when none of the configured ones is, and the
+-- pill widens to warn with that name.
+local function showPill(readyPath)
+  createPill()
   pillTimer = hs.timer.doEvery(0.05, function()
     if hs.fs.attributes(readyPath) == nil then
       return
@@ -154,14 +192,7 @@ local function showPill(readyPath)
     end
     os.remove(readyPath)
     pillTimer:stop()
-    local suffix = microphone ~= "" and ("  ⚠ " .. microphone) or ""
-    local readyAt = hs.timer.secondsSinceEpoch()
-    setDot("red")
-    setPillText("0:00" .. suffix)
-    pillTimer = hs.timer.doEvery(1, function()
-      local seconds = math.floor(hs.timer.secondsSinceEpoch() - readyAt)
-      setPillText(string.format("%d:%02d", math.floor(seconds / 60), seconds % 60) .. suffix)
-    end)
+    startClock(microphone ~= "" and ("  ⚠ " .. microphone) or "")
   end)
 end
 
@@ -190,11 +221,8 @@ local function hidePill()
   end
 end
 
--- Pastes text with the clipboard and Cmd-V, then puts back what the
--- clipboard held. With refocus, it first focuses the window that was
--- focused when the dictation started.
-local function paste(text, refocus)
-  lastText = text
+-- Saves what the clipboard holds, for a paste to put back.
+local function saveClipboard()
   -- A paste while an earlier restore is pending would save the earlier
   -- dictation, so keep the clipboard saved before the first one.
   if restoreTimer ~= nil then
@@ -203,10 +231,30 @@ local function paste(text, refocus)
   else
     savedClipboard = hs.pasteboard.readAllData()
   end
+end
+
+-- Puts back the clipboard saveClipboard saved, when nothing is pasted.
+local function restoreClipboard()
+  if savedClipboard ~= nil then
+    hs.pasteboard.writeAllData(savedClipboard)
+    savedClipboard = nil
+  end
+end
+
+-- Pastes text with the clipboard and Cmd-V, then puts back what the
+-- clipboard held, or what saveClipboard saved when saved is true.
+-- With refocus, it first focuses the window that was focused when the
+-- dictation started.
+local function paste(text, refocus, saved)
+  lastText = text
+  if not saved then
+    saveClipboard()
+  end
   hs.pasteboard.setContents(text)
   -- Without Accessibility access, macOS drops the keystroke silently.
   if not hs.accessibilityState() then
     hs.alert.show("zeg: copied; press Cmd-V, and give Hammerspoon Accessibility access to paste", 5)
+    savedClipboard = nil
     return
   end
   local delay = 0
@@ -237,16 +285,7 @@ local function dismiss()
   escape:disable()
 end
 
-local function start()
-  local path = binary()
-  if path == nil then
-    showError("can't find the zeg binary; set spoon.Zeg.binary")
-    return
-  end
-  window = hs.window.focusedWindow()
-  local frontmost = hs.application.frontmostApplication()
-  local app = (frontmost and frontmost:bundleID()) or ""
-  cancelled = false
+local function startListen(path, app)
   state = "recording"
   -- hs.task reads a pipe only once the task exits, and a long dictation
   -- can outgrow the pipe and block zeg listen, while a streaming
@@ -273,7 +312,7 @@ local function start()
       return
     end
     if exitCode ~= 0 then
-      showListenError(exitCode, stderr)
+      showZegError("listen", exitCode, stderr)
     end
     -- On a mistake in a rule file, zeg still prints the text unchanged,
     -- so paste whatever it printed.
@@ -302,12 +341,234 @@ local function start()
   escape:enable()
 end
 
+-- Devin's dictation: the key that starts and stops it, how long it records
+-- before stopping by itself, how long its last words take to arrive after
+-- that, and how long to wait for its text once stopped: transcribing a
+-- full minute of speech can take well over 15 seconds.
+local devinToggle = { { "cmd", "shift" }, "m" }
+local devinLimit = 60
+local devinGrace = 1
+local devinTextTimeout = 90
+-- The timer of the step in progress: waiting for Devin to come to the
+-- front, for the recording limit, or for Devin's text.
+local devinTimer = nil
+local devinStartedAt = nil
+-- Whether the Spoon is copying Devin's text, with the clipboard saved.
+local collecting = false
+local zegPath = nil
+local targetApp = nil
+
+local function stopDevinTimer()
+  if devinTimer ~= nil then
+    devinTimer:stop()
+    devinTimer = nil
+  end
+end
+
+-- Presses a key in the frontmost app, briefly, so probing doesn't stall Hammerspoon.
+local function press(modifiers, key)
+  hs.eventtap.keyStroke(modifiers, key, 20000)
+end
+
+-- Whether Devin is in front with a window, so keystrokes reach it and
+-- no other app.
+local function devinInFront()
+  local front = hs.application.frontmostApplication()
+  return front ~= nil and front:name() == obj.devinApp and front:focusedWindow() ~= nil
+end
+
+-- Clears Devin's input, unless another app has come to the front.
+local function clearDevinInput()
+  if devinInFront() then
+    press({ "cmd" }, "a")
+    press({}, "delete")
+  end
+end
+
+-- Ends a Devin dictation, putting the clipboard back if its text was
+-- being copied, and focuses the window focused at the start.
+local function endDevin()
+  stopDevinTimer()
+  if collecting then
+    restoreClipboard()
+    collecting = false
+  end
+  dismiss()
+  state = "idle"
+  if window ~= nil then
+    window:focus()
+  end
+end
+
+-- Opens or activates Devin, waiting up to 3 seconds for its first window
+-- when it has to launch, then calls onFront once Devin has stayed in front
+-- with a window for 0.1 seconds. Shows an error and ends the dictation if
+-- Devin can't open or isn't in front within 5 seconds.
+local function focusDevin(onFront)
+  stopDevinTimer()
+  if hs.application.open(obj.devinApp, 3, true) == nil then
+    endDevin()
+    showError("can't open " .. obj.devinApp .. "; set spoon.Zeg.devinApp")
+    return
+  end
+  local deadline = hs.timer.secondsSinceEpoch() + 5
+  local ticksInFront = 0
+  devinTimer = hs.timer.doEvery(0.05, function()
+    ticksInFront = devinInFront() and ticksInFront + 1 or 0
+    if ticksInFront >= 2 then
+      stopDevinTimer()
+      onFront()
+    elseif hs.timer.secondsSinceEpoch() > deadline then
+      endDevin()
+      showError("can't bring " .. obj.devinApp .. " to the front")
+    end
+  end)
+end
+
+-- Pipes Devin's text through zeg finish, then pastes what it prints into
+-- the window focused at the start.
+local function finishDevin(text, duration)
+  local arguments = { "finish", "--engine", "devin", "--app", targetApp, "--duration", string.format("%.1f", duration) }
+  task = hs.task.new(zegPath, function(exitCode, stdout, stderr)
+    task = nil
+    endDevin()
+    if exitCode ~= 0 then
+      showZegError("finish", exitCode, stderr)
+    end
+    -- On a mistake in a rule file, zeg still prints the text unchanged.
+    if stdout ~= "" then
+      paste(stdout, true, true)
+    else
+      restoreClipboard()
+    end
+  end, arguments)
+  if not task:start() then
+    task = nil
+    restoreClipboard()
+    endDevin()
+    showError("can't run " .. zegPath)
+    return
+  end
+  task:setInput(text)
+  task:closeInput()
+end
+
+-- Copies Devin's text out of its input with Cmd-A and Cmd-C every 0.2 seconds.
+-- Its text appears whole a moment after it stops, so the first copy with
+-- text is complete. An empty input copies nothing, leaving the clipboard
+-- as it was, so only a copy since collecting began counts.
+local function collectDevin(duration)
+  saveClipboard()
+  collecting = true
+  local copied = hs.pasteboard.changeCount()
+  local deadline = hs.timer.secondsSinceEpoch() + devinTextTimeout
+  devinTimer = hs.timer.doEvery(0.2, function()
+    local text = hs.pasteboard.changeCount() ~= copied and hs.pasteboard.getContents() or nil
+    if text ~= nil and trim(text) ~= "" then
+      stopDevinTimer()
+      collecting = false
+      clearDevinInput()
+      finishDevin(text, duration)
+    elseif hs.timer.secondsSinceEpoch() > deadline then
+      endDevin()
+      showError('Devin returned no text; set engine = "speechtranscriber" in zeg\'s config to dictate on this Mac')
+    elseif not devinInFront() then
+      -- Cmd-A and Cmd-C would copy another app's contents.
+      endDevin()
+      showError(obj.devinApp .. " left the front before its text arrived; nothing was pasted")
+    else
+      press({ "cmd" }, "a")
+      press({ "cmd" }, "c")
+    end
+  end)
+end
+
+-- Whether Devin has stopped by itself at its recording limit.
+local function devinStoppedItself()
+  return hs.timer.secondsSinceEpoch() - devinStartedAt >= devinLimit
+end
+
+-- Starts Devin's dictation after clearing its input, which also discards
+-- anything typed there.
+local function startDevin(path, app)
+  zegPath, targetApp = path, app
+  state = "starting"
+  createPill()
+  escape:enable()
+  focusDevin(function()
+    clearDevinInput()
+    press(devinToggle[1], devinToggle[2])
+    state = "recording"
+    devinStartedAt = hs.timer.secondsSinceEpoch()
+    startClock("", devinLimit)
+    -- Devin stops by itself at the limit; collect what it heard.
+    devinTimer = hs.timer.doAfter(devinLimit + devinGrace, function()
+      devinTimer = nil
+      state = "stopping"
+      showPillWaiting("transcribing")
+      focusDevin(function()
+        collectDevin(devinLimit)
+      end)
+    end)
+  end)
+end
+
+local function stopDevin()
+  state = "stopping"
+  stopDevinTimer()
+  showPillWaiting("transcribing")
+  local duration = math.min(hs.timer.secondsSinceEpoch() - devinStartedAt, devinLimit)
+  focusDevin(function()
+    -- Once Devin has stopped by itself, its key would start a new recording.
+    if not devinStoppedItself() then
+      press(devinToggle[1], devinToggle[2])
+    end
+    collectDevin(duration)
+  end)
+end
+
+-- Escape while recording, or while waiting to stop, stops Devin and clears
+-- its input; while collecting, it stops copying and puts the clipboard back.
+-- Either way nothing is saved. Once zeg finish is running, it is too late
+-- to cancel.
+local function cancelDevin()
+  if task ~= nil then
+    return
+  end
+  cancelled = true
+  if state == "recording" or (state == "stopping" and not collecting) then
+    state = "stopping"
+    stopDevinTimer()
+    -- Also gives Escape back, so a second press can't skip stopping Devin.
+    dismiss()
+    focusDevin(function()
+      if not devinStoppedItself() then
+        press(devinToggle[1], devinToggle[2])
+      end
+      -- Clear the text Devin shows a moment after stopping; the next
+      -- dictation clears anything that arrives later.
+      devinTimer = hs.timer.doAfter(1, function()
+        devinTimer = nil
+        clearDevinInput()
+        endDevin()
+      end)
+    end)
+  elseif collecting then
+    clearDevinInput()
+    endDevin()
+  else
+    endDevin()
+  end
+end
+
 -- Escape while recording or finishing: SIGTERM ends zeg listen at once.
 -- Escape cancels: nothing is pasted, and while recording nothing is saved
 -- either. Once you've stopped, zeg may already have saved the dictation to
 -- history. Until the task exits, the toggle hotkey is ignored.
 escape = hs.hotkey.new({}, "escape", function()
-  if state ~= "idle" then
+  if engine == "devin" then
+    cancelDevin()
+  elseif state ~= "idle" then
     cancelled = true
     state = "stopping"
     dismiss()
@@ -315,13 +576,41 @@ escape = hs.hotkey.new({}, "escape", function()
   end
 end)
 
+local function start()
+  local path = binary()
+  if path == nil then
+    showError("can't find the zeg binary; set spoon.Zeg.binary")
+    return
+  end
+  window = hs.window.focusedWindow()
+  local frontmost = hs.application.frontmostApplication()
+  local app = (frontmost and frontmost:bundleID()) or ""
+  -- Takes a few milliseconds. Only stdout is the engine; on a mistake in
+  -- the config, run it again to show the error.
+  local command = shellQuote(path) .. " config get engine"
+  local output, ok = hs.execute(command .. " 2>/dev/null")
+  if not ok then
+    showError((trim(hs.execute(command .. " 2>&1")):gsub("^Error: ", "")))
+    return
+  end
+  cancelled = false
+  engine = trim(output)
+  if engine == "devin" then
+    startDevin(path, app)
+  else
+    startListen(path, app)
+  end
+end
+
 --- Zeg:toggle()
 --- Method
 --- Starts a dictation, or stops the current one and pastes its text.
---- Does nothing while the previous dictation is being stopped.
+--- Does nothing while Devin comes to the front or the previous dictation is being stopped.
 function obj:toggle()
   if state == "idle" then
     start()
+  elseif state == "recording" and engine == "devin" then
+    stopDevin()
   elseif state == "recording" then
     -- One SIGINT makes zeg listen finish the dictation and print it;
     -- a second would lose the text, so later presses are ignored.
@@ -336,7 +625,13 @@ end
 --- Zeg:pasteAgain()
 --- Method
 --- Pastes the last dictation since Hammerspoon started again into the focused window.
+--- Does nothing during a dictation.
 function obj:pasteAgain()
+  -- During a dictation, a paste would land in Devin's input or replace
+  -- the clipboard saved for after it.
+  if state ~= "idle" then
+    return self
+  end
   if lastText == nil then
     hs.alert.show("zeg: no dictation to paste", 2)
     return self
@@ -350,13 +645,14 @@ end
 --- Describes the current dictation, for checking the Spoon from a script.
 ---
 --- Returns:
----  * A table with `state` ("idle", "recording" or "stopping"),
+---  * A table with `engine` (the last dictation's, such as "speechtranscriber" or "devin"),
+---    `state` ("idle", "starting" while Devin comes to the front, "recording" or "stopping"),
 ---    `cancelled` (whether Escape cancelled the last dictation),
 ---    `restoringClipboard` (whether a paste's clipboard restore is pending)
 ---    and, while the pill shows, `pill`: its `text`, its dot's `colour`
 ---    ("grey" or "red") and `fits` (whether the text fits on one line).
 function obj:status()
-  local status = { state = state, cancelled = cancelled, restoringClipboard = restoreTimer ~= nil }
+  local status = { engine = engine, state = state, cancelled = cancelled, restoringClipboard = restoreTimer ~= nil }
   if pill ~= nil then
     local text = pill[3].text
     status.pill = { text = text, colour = dot, fits = textWidth(text) <= pill[3].frame.w }
