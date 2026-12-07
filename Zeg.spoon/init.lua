@@ -442,15 +442,15 @@ local function finishDevin(text, duration)
       restoreClipboard()
     end
   end, arguments)
+  -- Without a streaming callback, hs.task closes stdin once this is written;
+  -- closing it ourselves can cut the text off before zeg reads any of it.
+  task:setInput(text)
   if not task:start() then
     task = nil
     restoreClipboard()
     endDevin()
     showError("can't run " .. zegPath)
-    return
   end
-  task:setInput(text)
-  task:closeInput()
 end
 
 -- Copies Devin's text out of its input with Cmd-A and Cmd-C every 0.2 seconds.
