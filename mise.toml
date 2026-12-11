@@ -8,7 +8,7 @@
 betterleaks = "v1.10.1"
 biome = "2.6.2"
 git-cliff = "2.14.2"
-hk = { version = "2.15.0", workflow = "release.yml" }
+hk = { version = "2.16.0", workflow = "release.yml" }
 jactionlint = { version = "v2.7.0", workflow = "release.yaml" }
 pkl = "0.33.1"
 rumdl = "v0.3.10"
