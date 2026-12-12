@@ -81,7 +81,7 @@ jobs:
 
       # Attests the archive and signs a packslip manifest beside it,
       # which `mise use packslip:github.com/sahidvelji/zeg` reads.
-      - uses: jdx/packslip@85105b1b987eb6f1e7c90e8a7bb84ac204370749 # v1.11.6
+      - uses: jdx/packslip@512beebdbf8d4ecd2e60b4b4376909abcb49c609 # v1.12.0
         with:
           artifacts: ${{ steps.dist.outputs.archive }}
           tag: v${{ env.VERSION }}
