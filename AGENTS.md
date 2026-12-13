@@ -30,7 +30,7 @@ configured by their `#MISE` comments.
 - `Zeg.spoon`: the Hammerspoon Spoon, kept to running zeg and pasting.
   Linted with selene and stylua; it has no tests in CI,
   so check changes with `mise run spoon-check`.
-  It dictates into NeoVim in a Ghostty tab with `say`,
+  It dictates into NeoVim in a Rex tab with `say`,
   silently into the BlackHole virtual device when it is installed,
   and takes over the Mac for about 30 seconds;
   its header says what it needs.
