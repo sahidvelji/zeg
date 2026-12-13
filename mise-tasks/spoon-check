@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="Check the working tree's Zeg.spoon in Hammerspoon, dictating into NeoVim in Ghostty"
+#MISE description="Check the working tree's Zeg.spoon in Hammerspoon, dictating into NeoVim in a Rex tab"
 #MISE depends=["build"]
 #USAGE flag "--only <steps>" help="Run only these steps, separated by commas"
 #USAGE flag "--list" help="List the steps and exit"
@@ -11,7 +11,7 @@ set -o nounset -o pipefail
 # Loads the working tree's Zeg.spoon into Hammerspoon in place of the
 # installed one, runs the freshly built zeg with a throwaway config and
 # history, and dictates made-up sentences into NeoVim in a new tab of the
-# front Ghostty window, reading the pastes back through NeoVim's socket.
+# Rex session it runs in, reading the pastes back through NeoVim's socket.
 # `say` speaks the sentences into the BlackHole 2ch virtual device, made
 # the default input for the run, or with --audio speakers (the default
 # without BlackHole) through the speakers into the real microphone.
@@ -23,8 +23,8 @@ set -o nounset -o pipefail
 # time limit, and the whole run stops after two minutes.
 #
 # Needs: Hammerspoon running with hs.ipc and the hs command; the installed
-# Spoon linked at ~/.hammerspoon/Spoons/Zeg.spoon; Accessibility for the
-# terminal (to press Escape) and permission to control Ghostty; nvim;
+# Spoon linked at ~/.hammerspoon/Spoons/Zeg.spoon; to run in a Rex
+# terminal, with Accessibility for Rex (to press Escape); nvim; jq;
 # BlackHole 2ch (brew install --cask blackhole-2ch), or for --audio
 # speakers a quiet room and audible speakers, not headphones.
 # If the run is killed before it cleans up, link the installed Spoon it
@@ -54,12 +54,16 @@ spoon_link="$HOME/.hammerspoon/Spoons/Zeg.spoon"
 here="${TMPDIR:-/tmp}"
 # Keep a copy of everything printed, so the results can be read afterwards.
 exec > >(tee "$here/zeg-spoon-check.txt") 2>&1
-for tool in hs nvim; do
+for tool in hs nvim jq rex; do
   command -v "$tool" >/dev/null || {
     echo "the $tool command is missing" >&2
     exit 1
   }
 done
+if [ -z "${REX_BLOCK:-}" ]; then
+  echo "spoon-check opens NeoVim in a Rex tab; run it in a Rex terminal" >&2
+  exit 1
+fi
 installed_spoon="$(readlink "$spoon_link")" || {
   echo "$spoon_link is not a link; spoon-check only swaps a linked Spoon" >&2
   exit 1
@@ -67,7 +71,8 @@ installed_spoon="$(readlink "$spoon_link")" || {
 echo "Installed Spoon: $installed_spoon"
 run="$(mktemp --directory "$here/zeg-spoon-check.XXXXXX")" || exit 1
 socket="$run/nvim.sock"
-# The tab's title, without Lua pattern characters, for hs.window.find.
+# The tab's name, without Lua pattern characters, for hs.window.find.
+# Rex titles its window with the shown tab's name, then the session's.
 editor_title="zegcheck$$"
 
 # --- Reporting -------------------------------------------------------------
@@ -178,11 +183,9 @@ hsx() { hsr "$1; return '@'..'@ok'" >/dev/null; }
 nvim_client() { within 2 nvim --headless --server "$socket" "$@" </dev/null 2>/dev/null; }
 nvim_eval() { nvim_client --remote-expr "$1"; }
 
-# ghostty_tab <select|close> <tab id>: a tab of the editor's window.
-ghostty_tab() {
-  osa -e 'tell application "Ghostty"' \
-    -e "$1 tab (first tab of window id \"$editor_window\" whose id is \"$2\")" \
-    -e 'end tell'
+# show_tab <tab id>: shows a tab of this run's Rex session in the Rex app.
+show_tab() {
+  within 5 rex --client "$rex_client" "do" session.select session_id="$rex_session" window_id="$1"
 }
 
 # Signals the zeg that this run started, if one is running.
@@ -214,8 +217,10 @@ spoon_swapped=false
 spoon_loaded=false
 time_limit=""
 front_app=""
-# Ghostty's ids for the editor's window and tab, and the tab selected before.
-editor_window=""
+# Rex's ids for the session, the app showing it, the editor's tab, and
+# the tab shown before.
+rex_session=""
+rex_client=""
 editor_tab=""
 previous_tab=""
 
@@ -255,13 +260,14 @@ cleanup() {
   fi
   if [ -n "$editor_tab" ]; then
     nvim_client --remote-send '<C-\><C-n>:qa!<CR>' >/dev/null
-    ghostty_tab close "$editor_tab" >/dev/null 2>&1
+    within 5 rex window close "$editor_tab" >/dev/null 2>&1
   fi
   if [ -n "$previous_tab" ]; then
-    ghostty_tab select "$previous_tab" >/dev/null 2>&1
+    show_tab "$previous_tab" >/dev/null 2>&1
   fi
   if [ -n "$front_app" ]; then
-    osa -e "tell application id \"$front_app\" to activate" >/dev/null 2>&1
+    # Hammerspoon is reloading, so open brings the app back.
+    within 5 open -b "$front_app" >/dev/null 2>&1
   fi
   case "$run" in "$here"/zeg-spoon-check.*) rm -rf "$run" ;; esac
 }
@@ -381,32 +387,23 @@ ln -sfn "$repo/Zeg.spoon" "$spoon_link"
 # The reload clears this global, telling the new Spoon from the old one.
 hsx 'zegCheckBeforeReload = true; hs.timer.doAfter(0.2, hs.reload)' || exit 1
 
-# Opening the tab overlaps with the reload. The first run may wait on
-# macOS asking whether the terminal may control Ghostty.
-ids="$(within 30 osascript <<APPLESCRIPT
-tell application "Ghostty"
-  set cfg to new surface configuration
-  set command of cfg to "$(command -v nvim) --clean --listen $socket"
-  if (count of windows) is 0 then
-    set w to new window with configuration cfg
-    set previous to ""
-  else
-    set w to front window
-    set previous to id of selected tab of w
-    new tab in w with configuration cfg
-  end if
-  set t to selected tab of w
-  set name override of t to "$editor_title"
-  return (id of w) & " " & (id of t) & " " & previous
-end tell
-APPLESCRIPT
-)" || {
-  echo "Couldn't open a Ghostty tab (allow your terminal to control Ghostty)." >&2
+# Opening the tab overlaps with the reload.
+rex_session="$(within 10 rex whoami --json | jq --raw-output '.session_id // empty')"
+previous_tab="$(within 10 rex session inspect --json | jq --raw-output '.active_window_id // empty')"
+rex_client="$(within 10 rex client ls --json | jq --raw-output --arg session "$rex_session" \
+  'first(.clients[] | select(.info.kind == "app" and any(.session_ids[]?; . == $session))) | .client_id')"
+if [ -z "$rex_session" ] || [ -z "$rex_client" ]; then
+  echo "Couldn't find the Rex app showing this terminal's session." >&2
   exit 1
-}
-read -r editor_window editor_tab previous_tab <<<"$ids"
+fi
+editor_tab="$(within 10 rex window new "$editor_title" --focus=false --shell=none --json -- \
+  "$(command -v nvim)" --clean --listen "$socket" | jq --raw-output '.window_id // empty')"
+if [ -z "$editor_tab" ]; then
+  echo "Couldn't open a Rex tab." >&2
+  exit 1
+fi
 wait_until 10 test -S "$socket" || {
-  echo "NeoVim didn't start in the Ghostty tab." >&2
+  echo "NeoVim didn't start in the Rex tab." >&2
   exit 1
 }
 
@@ -435,14 +432,14 @@ fi
 # --- Step helpers ----------------------------------------------------------
 
 editor_focused() {
-  [ "$(hsv "(function() local w = hs.window.focusedWindow(); return w ~= nil and w:title() == '$editor_title' end)()")" = true ]
+  [ "$(hsv "(function() local w = hs.window.focusedWindow(); return w ~= nil and w:title():find('$editor_title', 1, true) == 1 end)()")" = true ]
 }
 
 # Empties NeoVim's buffer and focuses its tab.
 focus_editor() {
   nvim_eval 'execute("%delete _")' >/dev/null || return 1
   editor_focused && return 0
-  ghostty_tab select "$editor_tab" >/dev/null
+  show_tab "$editor_tab" >/dev/null
   hsx "local w = hs.window.find('$editor_title'); if w then w:focus() end"
   wait_until 2 editor_focused
 }
