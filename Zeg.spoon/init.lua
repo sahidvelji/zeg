@@ -337,9 +337,8 @@ local function startListen(path, app)
 end
 
 -- Devin's dictation: the key that starts and stops it, and how long to
--- wait for its text once stopped, on top of the recording's length, since
--- a longer recording may take longer to transcribe: a minute of speech
--- can take well over 15 seconds.
+-- wait for its text once stopped: it takes up to about 20 seconds, even
+-- after a long recording.
 local devinToggle = { { "cmd", "shift" }, "m" }
 local devinTextTimeout = 90
 -- The timer of the step in progress: waiting for Devin to come to the
@@ -455,7 +454,7 @@ local function collectDevin(duration)
   saveClipboard()
   collecting = true
   local copied = hs.pasteboard.changeCount()
-  local deadline = hs.timer.secondsSinceEpoch() + devinTextTimeout + duration
+  local deadline = hs.timer.secondsSinceEpoch() + devinTextTimeout
   devinTimer = hs.timer.doEvery(0.2, function()
     local text = hs.pasteboard.changeCount() ~= copied and hs.pasteboard.getContents() or nil
     if text ~= nil and trim(text) ~= "" then

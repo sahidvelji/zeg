@@ -125,7 +125,7 @@ Keep Devin in front until the text is pasted:
 if another app comes to the front first,
 the Spoon stops with an error rather than press keys in it.
 Escape while recording stops Devin and saves nothing.
-If Devin returns no text within 90 seconds plus the recording's length,
+If Devin returns no text within 90 seconds,
 the Spoon says so;
 set `engine` back to `speechtranscriber` to dictate on this Mac.
 Set `spoon.Zeg.devinApp` if the app has another name.
