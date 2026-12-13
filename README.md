@@ -124,9 +124,6 @@ and the clipboard is put back afterwards.
 Keep Devin in front until the text is pasted:
 if another app comes to the front first,
 the Spoon stops with an error rather than press keys in it.
-Devin stops recording by itself after 60 seconds,
-so the pill counts down over the last 10,
-and the Spoon collects the text when the time runs out.
 Escape while recording stops Devin and saves nothing.
 If Devin returns no text within 90 seconds,
 the Spoon says so;

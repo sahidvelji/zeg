@@ -156,16 +156,11 @@ local function createPill()
 end
 
 -- Turns the pill's dot red and shows the time since now, each second.
--- With limit, the time counts down over the last 10 seconds before it.
-local function startClock(suffix, limit)
+local function startClock(suffix)
   local startedAt = hs.timer.secondsSinceEpoch()
   local function text()
     local seconds = math.floor(hs.timer.secondsSinceEpoch() - startedAt)
-    local clock = string.format("%d:%02d", math.floor(seconds / 60), seconds % 60)
-    if limit ~= nil and limit - seconds <= 10 then
-      clock = clock .. string.format("  stops in %d", math.max(0, limit - seconds))
-    end
-    return clock .. suffix
+    return string.format("%d:%02d", math.floor(seconds / 60), seconds % 60) .. suffix
   end
   setDot("red")
   setPillText(text())
@@ -341,16 +336,13 @@ local function startListen(path, app)
   escape:enable()
 end
 
--- Devin's dictation: the key that starts and stops it, how long it records
--- before stopping by itself, how long its last words take to arrive after
--- that, and how long to wait for its text once stopped: transcribing a
--- full minute of speech can take well over 15 seconds.
+-- Devin's dictation: the key that starts and stops it, and how long to
+-- wait for its text once stopped: it takes up to about 20 seconds, even
+-- after a long recording.
 local devinToggle = { { "cmd", "shift" }, "m" }
-local devinLimit = 60
-local devinGrace = 1
 local devinTextTimeout = 90
 -- The timer of the step in progress: waiting for Devin to come to the
--- front, for the recording limit, or for Devin's text.
+-- front, or for Devin's text.
 local devinTimer = nil
 local devinStartedAt = nil
 -- Whether the Spoon is copying Devin's text, with the clipboard saved.
@@ -484,11 +476,6 @@ local function collectDevin(duration)
   end)
 end
 
--- Whether Devin has stopped by itself at its recording limit.
-local function devinStoppedItself()
-  return hs.timer.secondsSinceEpoch() - devinStartedAt >= devinLimit
-end
-
 -- Starts Devin's dictation after clearing its input, which also discards
 -- anything typed there.
 local function startDevin(path, app)
@@ -501,16 +488,7 @@ local function startDevin(path, app)
     press(devinToggle[1], devinToggle[2])
     state = "recording"
     devinStartedAt = hs.timer.secondsSinceEpoch()
-    startClock("", devinLimit)
-    -- Devin stops by itself at the limit; collect what it heard.
-    devinTimer = hs.timer.doAfter(devinLimit + devinGrace, function()
-      devinTimer = nil
-      state = "stopping"
-      showPillWaiting("transcribing")
-      focusDevin(function()
-        collectDevin(devinLimit)
-      end)
-    end)
+    startClock("")
   end)
 end
 
@@ -518,12 +496,9 @@ local function stopDevin()
   state = "stopping"
   stopDevinTimer()
   showPillWaiting("transcribing")
-  local duration = math.min(hs.timer.secondsSinceEpoch() - devinStartedAt, devinLimit)
+  local duration = hs.timer.secondsSinceEpoch() - devinStartedAt
   focusDevin(function()
-    -- Once Devin has stopped by itself, its key would start a new recording.
-    if not devinStoppedItself() then
-      press(devinToggle[1], devinToggle[2])
-    end
+    press(devinToggle[1], devinToggle[2])
     collectDevin(duration)
   end)
 end
@@ -543,9 +518,7 @@ local function cancelDevin()
     -- Also gives Escape back, so a second press can't skip stopping Devin.
     dismiss()
     focusDevin(function()
-      if not devinStoppedItself() then
-        press(devinToggle[1], devinToggle[2])
-      end
+      press(devinToggle[1], devinToggle[2])
       -- Clear the text Devin shows a moment after stopping; the next
       -- dictation clears anything that arrives later.
       devinTimer = hs.timer.doAfter(1, function()
