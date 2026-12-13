@@ -23,8 +23,8 @@ set -o nounset -o pipefail
 # time limit, and the whole run stops after two minutes.
 #
 # Needs: Hammerspoon running with hs.ipc and the hs command; the installed
-# Spoon linked at ~/.hammerspoon/Spoons/Zeg.spoon; to run in a Rex
-# terminal, with Accessibility for Rex (to press Escape); nvim; jq;
+# Spoon linked at ~/.hammerspoon/Spoons/Zeg.spoon; a Rex terminal and the
+# rex command, with Accessibility for Rex Server (to press Escape); nvim; jq;
 # BlackHole 2ch (brew install --cask blackhole-2ch), or for --audio
 # speakers a quiet room and audible speakers, not headphones.
 # If the run is killed before it cleans up, link the installed Spoon it
@@ -71,9 +71,10 @@ installed_spoon="$(readlink "$spoon_link")" || {
 echo "Installed Spoon: $installed_spoon"
 run="$(mktemp --directory "$here/zeg-spoon-check.XXXXXX")" || exit 1
 socket="$run/nvim.sock"
-# The tab's name, without Lua pattern characters, for hs.window.find.
-# Rex titles its window with the shown tab's name, then the session's.
+# The tab's name, without quotes, for Lua strings. Rex titles its window
+# "<tab> - <session>", so the editor's window title starts with editor_prefix.
 editor_title="zegcheck$$"
+editor_prefix="$editor_title - "
 
 # --- Reporting -------------------------------------------------------------
 
@@ -260,7 +261,7 @@ cleanup() {
   fi
   if [ -n "$editor_tab" ]; then
     nvim_client --remote-send '<C-\><C-n>:qa!<CR>' >/dev/null
-    within 5 rex window close "$editor_tab" >/dev/null 2>&1
+    within 5 rex window close --session "$rex_session" "$editor_tab" >/dev/null 2>&1
   fi
   if [ -n "$previous_tab" ]; then
     show_tab "$previous_tab" >/dev/null 2>&1
@@ -396,7 +397,7 @@ if [ -z "$rex_session" ] || [ -z "$rex_client" ]; then
   echo "Couldn't find the Rex app showing this terminal's session." >&2
   exit 1
 fi
-editor_tab="$(within 10 rex window new "$editor_title" --focus=false --shell=none --json -- \
+editor_tab="$(within 10 rex window new "$editor_title" --session "$rex_session" --focus=false --shell=none --json -- \
   "$(command -v nvim)" --clean --listen "$socket" | jq --raw-output '.window_id // empty')"
 if [ -z "$editor_tab" ]; then
   echo "Couldn't open a Rex tab." >&2
@@ -432,7 +433,7 @@ fi
 # --- Step helpers ----------------------------------------------------------
 
 editor_focused() {
-  [ "$(hsv "(function() local w = hs.window.focusedWindow(); return w ~= nil and w:title():find('$editor_title', 1, true) == 1 end)()")" = true ]
+  [ "$(hsv "(function() local w = hs.window.focusedWindow(); return w ~= nil and w:title():find('$editor_prefix', 1, true) == 1 end)()")" = true ]
 }
 
 # Empties NeoVim's buffer and focuses its tab.
@@ -440,7 +441,9 @@ focus_editor() {
   nvim_eval 'execute("%delete _")' >/dev/null || return 1
   editor_focused && return 0
   show_tab "$editor_tab" >/dev/null
-  hsx "local w = hs.window.find('$editor_title'); if w then w:focus() end"
+  hsx "for _, w in ipairs(hs.window.allWindows()) do
+    if w:title():find('$editor_prefix', 1, true) == 1 then w:focus() break end
+  end"
   wait_until 2 editor_focused
 }
 
