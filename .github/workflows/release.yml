@@ -30,7 +30,7 @@ jobs:
           persist-credentials: false
 
       # Only git-cliff, so a push that releases nothing skips installing Swift.
-      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+      - uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
         with:
           cache: false
           install_args: git-cliff
@@ -63,7 +63,7 @@ jobs:
           persist-credentials: false
 
       # No cache: a poisoned entry could end up in the published binary.
-      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+      - uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
         with:
           cache: false
 
